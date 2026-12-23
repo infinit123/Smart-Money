@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-money-pwa-v1';
+const CACHE_NAME = 'smart-money-pwa-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -18,7 +18,9 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -29,6 +31,14 @@ self.addEventListener('activate', (event) => {
       .then(() => self.clients.claim())
   );
 });
+
+function isCodeAsset(req, url) {
+  return (
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('/') ||
+    /\.(?:html|js|css|webmanifest)$/i.test(url.pathname)
+  );
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -41,7 +51,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for app shell with background revalidation (stale-while-revalidate).
+  // Network-first for HTML/JS/CSS/manifest so deployed updates appear immediately.
+  if (isCodeAsset(req, url)) {
+    event.respondWith(
+      fetch(req)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Cache-first for static media assets with background revalidation.
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
