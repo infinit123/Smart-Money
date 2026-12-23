@@ -84,6 +84,9 @@ jobs:
             echo "::error::Lipsește fișierul app/google-services.json din repository. Descarcă-l din AI Studio (app/google-services.json) și adaugă-l în repo sau în Settings → Secrets → Actions ca GOOGLE_SERVICES_JSON."
             exit 1
           fi
+          if [ ! -f app/src/main/res/values/firebase_applet_config.xml ]; then
+            echo "::warning::Lipsește app/src/main/res/values/firebase_applet_config.xml (recaptcha_site_key) — App Check poate eșua pe telefoane fizice."
+          fi
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4

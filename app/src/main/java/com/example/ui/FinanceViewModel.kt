@@ -311,6 +311,8 @@ class FinanceViewModel(
             val friendly = when {
                 raw.contains("Default FirebaseApp is not initialized", ignoreCase = true) ->
                     "Configurarea Firebase lipsește din acest APK (fișierul google-services.json nu a fost inclus la build)."
+                raw.contains("App Check token is invalid", ignoreCase = true) ->
+                    "Verificarea Firebase App Check a eșuat pe acest dispozitiv. Verifică conexiunea la internet și actualizează APK-ul la ultima versiune."
                 raw.isNotBlank() -> raw
                 else -> "Nu am putut conecta serviciul Gemini AI. Verifică conexiunea."
             }
