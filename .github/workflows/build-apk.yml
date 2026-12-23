@@ -22,24 +22,31 @@ jobs:
       - name: Configure Android SDK and Platform 37
         shell: bash
         run: |
+          set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "Using SDK_ROOT=$SDK_ROOT"
 
-          # Find preinstalled sdkmanager (avoid outdated setup-android@v3 issues)
+          SDKMANAGER=""
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           else
-            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
           fi
 
           if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "Downloading latest Android command-line tools..."
-            mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+            echo "Installing Android command-line tools..."
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-latest.zip -o /tmp/cmdline-tools.zip
+            rm -rf /tmp/cmdline-unpack "$SDK_ROOT/cmdline-tools/latest"
+            mkdir -p /tmp/cmdline-unpack "$SDK_ROOT/cmdline-tools/latest"
             unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-unpack
-            rm -rf "$SDK_ROOT/cmdline-tools/latest"
-            mv /tmp/cmdline-unpack/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            if [ -d /tmp/cmdline-unpack/cmdline-tools ]; then
+              mv /tmp/cmdline-unpack/cmdline-tools/* "$SDK_ROOT/cmdline-tools/latest/"
+            else
+              mv /tmp/cmdline-unpack/* "$SDK_ROOT/cmdline-tools/latest/"
+            fi
             rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-unpack
             SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           fi
@@ -47,30 +54,69 @@ jobs:
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
-          # Accept licenses without SIGPIPE errors
-          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null
+          echo "sdkmanager version:"
+          "$SDKMANAGER" --version || true
 
-          # Install platform-tools + Android 37 (handles minor-version package naming)
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools"
-          if ! "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0"; then
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37"
+          # Accept licenses cleanly without SIGPIPE failure under pipefail
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+
+          # Update cmdline-tools so API 37 minor version schema is supported
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "cmdline-tools;latest" || true
+
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           fi
 
-          if ! "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;37.0.0"; then
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;36.0.0"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools"
+
+          install_with_channels() {
+            local pkg="$1"
+            for ch in 0 1 2 3; do
+              echo "Trying $pkg (channel $ch)..."
+              if "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel="$ch" --install "$pkg"; then
+                echo "Installed $pkg from channel $ch"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          if [ ! -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+            install_with_channels "platforms;android-37.0" || install_with_channels "platforms;android-37" || {
+              echo "Available android-37 packages:"
+              "$SDKMANAGER" --sdk_root="$SDK_ROOT" --include_obsolete --channel=3 --list | grep -i "android-37" || true
+              exit 1
+            }
           fi
 
-          # Compatibility symlink if AGP looks for android-37 instead of android-37.0
+          if [ ! -d "$SDK_ROOT/build-tools/37.0.0" ] && [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+            install_with_channels "build-tools;37.0.0" || install_with_channels "build-tools;36.0.0" || true
+          fi
+
+          # Compatibility symlinks in both directions
           if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
             ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          elif [ -d "$SDK_ROOT/platforms/android-37" ] && [ ! -e "$SDK_ROOT/platforms/android-37.0" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37" "$SDK_ROOT/platforms/android-37.0"
           fi
+
+          echo "Installed platforms:"
+          ls -la "$SDK_ROOT/platforms"
+          echo "Installed build-tools:"
+          ls -la "$SDK_ROOT/build-tools"
 
       - name: Restore debug keystore
         shell: bash
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
             else
               keytool -genkeypair -v -keystore debug.keystore \
                 -storepass android -alias androiddebugkey -keypass android \
