@@ -88,12 +88,52 @@
         "accentPalette": { "type": "string" },
         "customAccentHex": { "type": "string" },
         "heroCardStyle": { "type": "string" },
+        "customHeroHex": { "type": "string" },
         "liquidGlassEnabled": { "type": "boolean" },
         "glassIntensity": { "type": "number" },
+        "effectsEnabled": { "type": "boolean" },
+        "soundsEnabled": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "monthlyBudget", "currency", "themeMode", "accentPalette", "heroCardStyle", "liquidGlassEnabled", "glassIntensity", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Synced user display profile (docId = 'profile', never stores passwords).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserAiConfig": {
+      "title": "UserAiConfig",
+      "description": "Owner-only synced Gemini API configuration (docId = 'aiConfig').",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "apiKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "apiKey", "createdAt", "updatedAt"]
+    },
+    "MonthlyGoal": {
+      "title": "MonthlyGoal",
+      "description": "Monthly AI advisor financial target keyed by YYYY-MM.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "goalText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "monthKey", "goalText", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -113,9 +153,13 @@
       "schema": { "$ref": "#/entities/SavingsGoal" },
       "description": "Per-user savings goals."
     },
+    "/users/{userId}/monthlyGoals/{monthKey}": {
+      "schema": { "$ref": "#/entities/MonthlyGoal" },
+      "description": "Per-user monthly AI advisor goals keyed by YYYY-MM."
+    },
     "/users/{userId}/settings/{docId}": {
       "schema": { "$ref": "#/entities/UserPreferences" },
-      "description": "Per-user synced preferences (docId = 'preferences')."
+      "description": "Per-user synced settings documents ('preferences', 'profile', 'aiConfig')."
     }
   }
 }

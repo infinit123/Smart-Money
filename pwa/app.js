@@ -1,7 +1,7 @@
 /* Smart Money PWA Controller — native-feeling offline-first personal finance app
    Includes: Unified Backup v2, Meal Vouchers wallet, Smart Capture (Receipt/CSV/Voice), Recurring & Goals */
 (() => {
-  const { MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, ICONS, esc, applyPreferences, formatAmount, formatShortDate, initials, firstName, getCategory } = window.SmartTheme;
+  const { MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, ICONS, esc, applyPreferences, resolveHeroStyle, formatAmount, formatShortDate, initials, firstName, getCategory } = window.SmartTheme;
   const Store = window.SmartStorage;
   const Charts = window.SmartCharts;
   const AI = window.SmartAI;
@@ -17,9 +17,19 @@
     prefs: Store.getPreferences(),
     profile: Store.getProfile(),
     geminiKey: Store.getGeminiKey(),
+    authLoading: true,
     unlocked: false,
-    bioSupported: false,
+    pinVerified: false,
+    pinInput: '',
+    pinError: '',
+    pinShaking: false,
+    authMode: 'create',
+    rememberMe: true,
+    pwVisible: false,
+    authBusy: false,
     authError: '',
+    installBannerDismissed: false,
+    deepLinkHandled: false,
     tab: 'dashboard',
     showPersonalization: false,
     showVouchers: false,
@@ -34,10 +44,121 @@
     aiError: '',
     chat: [],
     chatSending: false,
+    lastNewSyncId: null,
+    monthAnim: '',
+    balanceAnim: false,
   };
 
   const $ = (id) => document.getElementById(id);
   const haptic = (ms = 10) => { try { navigator.vibrate?.(ms); } catch {} };
+
+  function formatLocalIso(ts) {
+    const d = new Date(ts);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  let fxAudioCtx = null;
+  function playFxSound(kind = 'tap') {
+    if (state.prefs.effectsEnabled === false || state.prefs.soundsEnabled === false) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!fxAudioCtx) fxAudioCtx = new AC();
+      if (fxAudioCtx.state === 'suspended') fxAudioCtx.resume().catch(() => {});
+
+      const playTone = (freq, startOffset, dur, gainPeak = 0.04, type = 'sine', endFreq = null) => {
+        const t0 = fxAudioCtx.currentTime + startOffset;
+        const osc = fxAudioCtx.createOscillator();
+        const gain = fxAudioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t0);
+        if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t0 + dur);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(gainPeak, t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(gain);
+        gain.connect(fxAudioCtx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.02);
+      };
+
+      if (kind === 'income' || kind === 'goal') {
+        playTone(523.25, 0, 0.12, 0.045, 'triangle');
+        playTone(659.25, 0.06, 0.14, 0.045, 'triangle');
+        playTone(783.99, 0.12, 0.18, 0.05, 'triangle');
+      } else if (kind === 'expense') {
+        playTone(440, 0, 0.09, 0.035, 'sine', 330);
+        playTone(349.23, 0.05, 0.12, 0.035, 'sine', 293.66);
+      } else if (kind === 'delete') {
+        playTone(260, 0, 0.13, 0.04, 'triangle', 140);
+      } else if (kind === 'switch') {
+        playTone(480, 0, 0.06, 0.022, 'sine', 580);
+      } else {
+        playTone(620, 0, 0.045, 0.018, 'sine', 520);
+      }
+    } catch {}
+  }
+
+  function spawnBurst(kindOrHex = 'primary', originEl = null) {
+    if (state.prefs.effectsEnabled === false) return;
+    let layer = $('fxParticleLayer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'fxParticleLayer';
+      layer.className = 'fx-particle-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(layer);
+    }
+
+    const palette = kindOrHex === 'income'
+      ? ['#26C28F', '#6EF2BE', '#EAC26E', '#FFFFFF']
+      : kindOrHex === 'expense'
+        ? ['#EB6B7A', '#FFA8B2', '#EAC26E', '#FFFFFF']
+        : kindOrHex === 'gold'
+          ? ['#E8A63C', '#FFD885', '#FFFFFF', '#F59E0B']
+          : [getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() || '#3ED6A0', '#EAC26E', '#FFFFFF'];
+
+    let cx = window.innerWidth * 0.5;
+    let cy = window.innerHeight * 0.42;
+    if (originEl && typeof originEl.getBoundingClientRect === 'function') {
+      const r = originEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        cx = r.left + r.width / 2;
+        cy = r.top + r.height / 2;
+      }
+    }
+
+    const count = 14;
+    for (let i = 0; i < count; i += 1) {
+      const p = document.createElement('span');
+      p.className = 'fx-particle';
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+      const dist = 42 + Math.random() * 68;
+      const dx = Math.cos(angle) * dist;
+      const dy = Math.sin(angle) * dist - 18;
+      const size = 5 + Math.random() * 5;
+      p.style.left = `${cx - size / 2}px`;
+      p.style.top = `${cy - size / 2}px`;
+      p.style.width = `${size}px`;
+      p.style.height = `${i % 3 === 0 ? size * 0.65 : size}px`;
+      p.style.background = palette[i % palette.length];
+      p.style.setProperty('--dx', `${dx.toFixed(1)}px`);
+      p.style.setProperty('--dy', `${dy.toFixed(1)}px`);
+      p.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 320)}deg`);
+      layer.appendChild(p);
+      setTimeout(() => p.remove(), 900);
+    }
+  }
+
+  function markNewTx(syncId) {
+    if (!syncId) return;
+    state.lastNewSyncId = syncId;
+    clearTimeout(markNewTx._t);
+    markNewTx._t = setTimeout(() => { state.lastNewSyncId = null; }, 1400);
+  }
 
   function toast(msg) {
     const el = $('toast');
@@ -50,7 +171,9 @@
   function shiftMonth(delta) {
     const d = new Date(state.month.year, state.month.index + delta, 1);
     state.month = { year: d.getFullYear(), index: d.getMonth() };
+    state.monthAnim = delta > 0 ? 'fx-month-next' : 'fx-month-prev';
     haptic(8);
+    playFxSound('switch');
     renderMain();
   }
 
@@ -166,7 +289,62 @@
     });
   }
 
-  /* ---------- AUTH ---------- */
+  /* ---------- AUTH & PIN GATE ---------- */
+  function mapFirebaseAuthError(err) {
+    const code = String(err?.code || '');
+    if (code === 'auth/email-already-in-use') {
+      return 'Există deja un profil cu acest nume. Selectează „Intră în cont”.';
+    }
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      return 'Nume sau parolă incorectă.';
+    }
+    if (code === 'auth/weak-password') {
+      return 'Parola trebuie să aibă minim 6 caractere.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return 'Activează metoda Email/Password în Firebase Console (Authentication → Sign-in method) sau continuă cu Google.';
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      return 'Autentificarea cu Google a fost anulată.';
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return 'Adaugă acest domeniu în Firebase Console → Authentication → Settings → Authorized domains.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Prea multe încercări. Așteaptă câteva momente și încearcă din nou.';
+    }
+    return err?.message || 'Eroare la autentificare. Verifică conexiunea.';
+  }
+
+  async function submitAccessPin() {
+    if (state.authBusy) return;
+    if (state.pinInput.length < 8) {
+      state.pinError = 'Introdu toate cele 8 cifre ale codului PIN.';
+      state.pinShaking = true;
+      renderAuth();
+      return;
+    }
+    state.authBusy = true;
+    const ok = await Store.verifyAccessPin(state.pinInput);
+    state.authBusy = false;
+    if (ok) {
+      state.pinVerified = true;
+      state.pinInput = '';
+      state.pinError = '';
+      state.pinShaking = false;
+      haptic(14);
+      playFxSound('income');
+      renderAuth();
+    } else {
+      state.pinInput = '';
+      state.pinError = 'PIN incorect. Acces restricționat.';
+      state.pinShaking = true;
+      haptic(35);
+      playFxSound('delete');
+      renderAuth();
+    }
+  }
+
   function renderAuth() {
     const view = $('authView');
     const shell = $('appShell');
@@ -178,114 +356,194 @@
     view.classList.remove('hidden');
     shell.classList.add('hidden');
 
-    if (!state.profile) {
+    if (state.authLoading) {
       view.innerHTML = `
         <div class="auth-brand">
           <div class="auth-emblem"><img src="./icons/apple-touch-icon.png" alt="Smart Money" /></div>
-          <h1 style="font-size:26px;">Creează profilul tău</h1>
-          <p class="muted" style="max-width:300px;">Toate datele financiare rămân privat pe telefonul tău.</p>
-        </div>
-        <form id="createProfileForm" class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
-          <div class="field"><label>Nume complet</label><input class="input" name="name" placeholder="ex. Marius Popescu" required /></div>
-          <div class="field"><label>Email</label><input class="input" type="email" name="email" placeholder="ex. nume@email.com" required /></div>
-          <div class="field"><label>Parolă sau PIN (min. 4 caractere)</label><input class="input" type="password" name="password" minlength="4" required /></div>
-          <div class="field"><label>Confirmă parola / PIN</label><input class="input" type="password" name="confirm" minlength="4" required /></div>
-          <div class="card card-tight glass-surface" style="display:flex;flex-direction:column;gap:8px;border-radius:16px;">
-            <div class="toggle-row">
-              <div style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;">${ICONS.fingerprint}<span>Face ID / Amprentă</span></div>
-              <label class="switch"><input type="checkbox" name="bio" ${state.bioSupported ? 'checked' : 'disabled'} /><span class="slider"></span></label>
-            </div>
-            ${state.bioSupported ? `
-              <div class="chip-wrap" id="bioPrefWrap">
-                <button type="button" class="chip active" data-bio="any">Ambele</button>
-                <button type="button" class="chip" data-bio="fingerprint">Amprentă</button>
-                <button type="button" class="chip" data-bio="face">Face ID</button>
-              </div>` : '<span class="muted">Biometria nu este disponibilă pe acest browser/dispozitiv. Poți folosi parola/PIN.</span>'}
+          <h1 style="font-size:24px;">Smart Money</h1>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:6px;">
+            <div class="spinner"></div>
+            <span class="muted">Se sincronizează cu Firebase Cloud…</span>
           </div>
-          <div id="authErr" class="error-text">${esc(state.authError)}</div>
-          <button type="submit" class="btn-primary">Creează profilul</button>
-        </form>`;
-
-      let selectedBioPref = 'any';
-      view.querySelectorAll('[data-bio]').forEach((btn) => {
-        btn.onclick = () => {
-          selectedBioPref = btn.dataset.bio;
-          view.querySelectorAll('[data-bio]').forEach((b) => b.classList.toggle('active', b === btn));
-        };
-      });
-
-      $('createProfileForm').onsubmit = async (e) => {
-        e.preventDefault();
-        const fd = new FormData(e.target);
-        const name = String(fd.get('name') || '').trim();
-        const email = String(fd.get('email') || '').trim();
-        const password = String(fd.get('password') || '');
-        const confirm = String(fd.get('confirm') || '');
-        if (!name || !email) { $('authErr').textContent = 'Completează numele și email-ul.'; return; }
-        if (password.length < 4) { $('authErr').textContent = 'Parola / PIN trebuie să aibă minim 4 caractere.'; return; }
-        if (password !== confirm) { $('authErr').textContent = 'Parolele nu coincid.'; return; }
-        state.profile = await Store.createProfile({
-          displayName: name, email, password,
-          biometricEnabled: Boolean(fd.get('bio')) && state.bioSupported,
-          biometricPreference: selectedBioPref,
-        });
-        state.unlocked = true;
-        state.authError = '';
-        runRecurringEngine();
-        haptic(15);
-        renderAll();
-      };
+        </div>`;
       return;
     }
 
-    const p = state.profile;
-    const canBio = p.biometricEnabled && p.credentialId && state.bioSupported;
-    const bioLabel = p.biometricPreference === 'face' ? 'Deblochează cu Face ID'
-      : p.biometricPreference === 'fingerprint' ? 'Deblochează cu amprenta' : 'Deblochează biometric';
+    if (!state.pinVerified) {
+      const dots = Array.from({ length: 8 }, (_, idx) => `<span class="pin-dot ${idx < state.pinInput.length ? 'filled' : ''}"></span>`).join('');
+      const shakeClass = state.pinShaking ? 'pin-shake' : '';
+      state.pinShaking = false;
 
-    view.innerHTML = `
-      <div class="auth-brand">
-        <div class="auth-monogram">${esc(initials(p.displayName))}</div>
-        <h1 style="font-size:26px;">Bine ai revenit, ${esc(firstName(p.displayName))}</h1>
-        <span class="chip" style="min-height:30px;padding:4px 12px;">${esc(p.email)}</span>
-        <p class="muted">Deblochează Smart Money pentru a accesa finanțele tale.</p>
-      </div>
-      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
-        ${canBio ? `<button type="button" id="bioUnlockBtn" class="btn-primary">${ICONS.fingerprint}<span>${bioLabel}</span></button>` : ''}
-        <form id="loginForm" style="display:flex;flex-direction:column;gap:10px;">
-          <div class="field"><label>Parolă sau PIN</label><input class="input" type="password" name="password" placeholder="Introdu parola" required /></div>
-          <div id="authErr" class="error-text">${esc(state.authError)}</div>
-          <button type="submit" class="${canBio ? 'btn-outline' : 'btn-primary'}">Intră în cont</button>
-        </form>
-      </div>`;
+      view.innerHTML = `
+        <div class="auth-brand">
+          <div class="auth-emblem"><img src="./icons/apple-touch-icon.png" alt="Smart Money" /></div>
+          <h1 style="font-size:25px;">Acces securizat</h1>
+          <p class="muted" style="max-width:310px;">Introdu codul PIN de protecție înainte de autentificare sau crearea profilului.</p>
+        </div>
+        <div class="card glass-surface" style="display:flex;flex-direction:column;gap:14px;align-items:center;">
+          <div class="pin-dots-row ${shakeClass}" aria-label="Cod PIN">${dots}</div>
+          <div id="pinErr" class="error-text" style="min-height:18px;text-align:center;">${esc(state.pinError)}</div>
+          <div class="pin-keypad">
+            ${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => `<button type="button" class="pin-key" data-pin-digit="${d}">${d}</button>`).join('')}
+            <button type="button" class="pin-key muted-key" id="pinBackspaceBtn" aria-label="Șterge o cifră">⌫</button>
+            <button type="button" class="pin-key" data-pin-digit="0">0</button>
+            <button type="button" class="pin-key confirm-key" id="pinConfirmBtn" aria-label="Confirmă PIN">OK</button>
+          </div>
+        </div>`;
 
-    if (canBio) {
-      $('bioUnlockBtn').onclick = async () => {
-        try {
-          await Store.verifyBiometricPasskey(p.credentialId);
-          state.unlocked = true;
-          state.authError = '';
-          runRecurringEngine();
-          haptic(12);
-          renderAll();
-        } catch {
-          $('authErr').textContent = 'Autentificarea biometrică a fost anulată sau a eșuat.';
-        }
+      view.querySelectorAll('[data-pin-digit]').forEach((btn) => {
+        btn.onclick = () => {
+          if (state.authBusy || state.pinInput.length >= 8) return;
+          state.pinError = '';
+          state.pinInput += btn.dataset.pinDigit;
+          haptic(8);
+          playFxSound('tap');
+          renderAuth();
+          if (state.pinInput.length === 8) submitAccessPin();
+        };
+      });
+      $('pinBackspaceBtn').onclick = () => {
+        if (!state.pinInput.length || state.authBusy) return;
+        state.pinInput = state.pinInput.slice(0, -1);
+        state.pinError = '';
+        haptic(6);
+        playFxSound('tap');
+        renderAuth();
       };
+      $('pinConfirmBtn').onclick = submitAccessPin;
+      return;
     }
 
-    $('loginForm').onsubmit = async (e) => {
-      e.preventDefault();
-      const pw = String(new FormData(e.target).get('password') || '');
-      if (await Store.verifyPassword(pw)) {
-        state.unlocked = true;
+    const isCreate = state.authMode === 'create';
+    view.innerHTML = `
+      <div class="auth-brand">
+        <div class="auth-emblem"><img src="./icons/apple-touch-icon.png" alt="Smart Money" /></div>
+        <h1 style="font-size:25px;">${isCreate ? 'Creează profilul tău' : 'Bine ai revenit'}</h1>
+        <p class="muted" style="max-width:310px;">Toate datele financiare se salvează securizat în baza de date Firebase.</p>
+      </div>
+      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="segmented">
+          <button type="button" class="seg-btn ${isCreate ? 'active' : ''}" data-auth-mode="create">Creează profil</button>
+          <button type="button" class="seg-btn ${!isCreate ? 'active' : ''}" data-auth-mode="login">Intră în cont</button>
+        </div>
+        <form id="simpleAuthForm" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="field">
+            <label>Nume și prenume</label>
+            <input class="input" name="fullName" autocomplete="username" placeholder="ex. Vinti Marius" required />
+          </div>
+          <div class="field">
+            <label>Parolă (min. 6 caractere)</label>
+            <div class="pw-wrap">
+              <input class="input" type="${state.pwVisible ? 'text' : 'password'}" name="password" minlength="6" autocomplete="${isCreate ? 'new-password' : 'current-password'}" placeholder="Introdu parola" required />
+              <button type="button" class="pw-toggle-btn" id="togglePwBtn" aria-label="Arată sau ascunde parola">${state.pwVisible ? ICONS.eyeOff : ICONS.eye}</button>
+            </div>
+          </div>
+          <div class="card card-tight glass-surface" style="border-radius:16px;">
+            <label class="toggle-row" style="cursor:pointer;">
+              <div style="min-width:0;">
+                <strong style="font-size:13.5px;display:block;">Salvează informațiile de conectare</strong>
+                <span class="muted" style="font-size:11.5px;">A doua oară intri automat, fără nume, parolă sau PIN</span>
+              </div>
+              <span class="switch">
+                <input type="checkbox" name="rememberMe" id="rememberMeChk" ${state.rememberMe ? 'checked' : ''} />
+                <span class="slider"></span>
+              </span>
+            </label>
+          </div>
+          <div id="authErr" class="error-text">${esc(state.authError)}</div>
+          <button type="submit" class="btn-primary" ${state.authBusy ? 'disabled' : ''}>
+            ${state.authBusy ? 'Se conectează…' : (isCreate ? 'Creează profilul' : 'Intră în cont')}
+          </button>
+        </form>
+        <div class="auth-divider">sau</div>
+        <button type="button" class="btn-outline" id="googleSignInBtn" ${state.authBusy ? 'disabled' : ''}>Continuă cu Google</button>
+      </div>`;
+
+    view.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+      btn.onclick = () => {
+        if (state.authBusy) return;
+        state.authMode = btn.dataset.authMode;
         state.authError = '';
-        runRecurringEngine();
-        haptic(12);
+        playFxSound('switch');
+        renderAuth();
+      };
+    });
+
+    $('togglePwBtn').onclick = () => {
+      const form = $('simpleAuthForm');
+      const curName = form.querySelector('[name="fullName"]')?.value || '';
+      const curPw = form.querySelector('[name="password"]')?.value || '';
+      state.pwVisible = !state.pwVisible;
+      renderAuth();
+      const nf = $('simpleAuthForm');
+      if (nf) {
+        nf.querySelector('[name="fullName"]').value = curName;
+        nf.querySelector('[name="password"]').value = curPw;
+      }
+    };
+
+    $('rememberMeChk').onchange = (e) => {
+      state.rememberMe = e.target.checked;
+      playFxSound('tap');
+    };
+
+    $('simpleAuthForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (state.authBusy) return;
+      const fd = new FormData(e.target);
+      const fullName = String(fd.get('fullName') || '').trim();
+      const password = String(fd.get('password') || '');
+      const rememberMe = Boolean(fd.get('rememberMe'));
+      if (fullName.length < 2) {
+        $('authErr').textContent = 'Introdu numele și prenumele.';
+        return;
+      }
+      if (password.length < 6) {
+        $('authErr').textContent = 'Parola trebuie să aibă minim 6 caractere.';
+        return;
+      }
+      state.rememberMe = rememberMe;
+      state.authBusy = true;
+      state.authError = '';
+      renderAuth();
+      try {
+        if (state.authMode === 'create') {
+          state.profile = await Store.registerWithNamePassword({ fullName, password, rememberMe });
+          toast('Profil creat și sincronizat în Firebase!');
+        } else {
+          state.profile = await Store.loginWithNamePassword({ fullName, password, rememberMe });
+          toast('Conectat cu succes!');
+        }
+        state.unlocked = true;
+        state.authBusy = false;
+        haptic(15);
+        playFxSound('income');
         renderAll();
-      } else {
-        $('authErr').textContent = 'Parolă incorectă. Încearcă din nou.';
-        haptic(30);
+      } catch (err) {
+        state.authBusy = false;
+        state.authError = mapFirebaseAuthError(err);
+        haptic(25);
+        renderAuth();
+      }
+    };
+
+    $('googleSignInBtn').onclick = async () => {
+      if (state.authBusy) return;
+      state.authBusy = true;
+      state.authError = '';
+      renderAuth();
+      try {
+        state.profile = await Store.loginWithGoogle({ rememberMe: state.rememberMe });
+        state.unlocked = true;
+        state.authBusy = false;
+        haptic(14);
+        playFxSound('income');
+        toast('Conectat cu Google & Firebase!');
+        renderAll();
+      } catch (err) {
+        state.authBusy = false;
+        state.authError = mapFirebaseAuthError(err);
+        renderAuth();
       }
     };
   }
@@ -295,8 +553,9 @@
     const cat = getCategory(t.category, t.type);
     const inc = t.type === 'INCOME';
     const voucherBadge = t.wallet === 'MEAL_VOUCHERS' ? '<span class="badge-voucher">Bonuri</span>' : '';
+    const isNew = t.syncId && t.syncId === state.lastNewSyncId ? 'tx-row-new' : '';
     return `
-      <button type="button" class="tx-row" data-edit-tx="${t.id}">
+      <button type="button" class="tx-row ${isNew}" data-edit-tx="${t.id}">
         <span class="tx-icon" style="background:${cat.color}24;border:1px solid ${cat.color}40;">${cat.emoji}</span>
         <span class="tx-info">
           <div class="tx-title">${esc(t.title)}</div>
@@ -356,13 +615,18 @@
           </button>`).join('')}
       </div>` : '';
 
+    const heroAnimClass = state.monthAnim || 'fx-card-in';
+    const balAnimClass = state.balanceAnim ? 'fx-balance-reveal' : '';
+    state.monthAnim = '';
+    state.balanceAnim = false;
+
     $('tab-dashboard').innerHTML = `
       <header class="exec-header">
         <div class="exec-user">
           <div class="avatar-circle">${esc(initials(state.profile?.displayName || 'Smart Money'))}</div>
           <div style="min-width:0;">
             <h1 class="exec-title">${state.profile ? `Bună, ${esc(firstName(state.profile.displayName))}` : 'Bună ziua'}</h1>
-            <div class="exec-sub">Control financiar privat • Date locale</div>
+            <div class="exec-sub">Control financiar • Sincronizat Firebase</div>
           </div>
         </div>
         <div class="header-actions">
@@ -377,7 +641,8 @@
         <button type="button" class="icon-btn-sm" data-shift-month="1" aria-label="Luna următoare">${ICONS.right}</button>
       </div>
 
-      <section class="hero-card">
+      <section class="hero-card ${heroAnimClass}" style="--stagger:0;">
+        <div class="hero-sheen-sweep" aria-hidden="true"></div>
         <div class="hero-top">
           <div class="hero-label-row">
             <span>Sold disponibil (Salariu)</span>
@@ -385,7 +650,7 @@
           </div>
           <span class="hero-badge">${snap.savingsRate}% economisit</span>
         </div>
-        <div class="hero-balance">${state.balanceHidden ? `•••••• ${snap.currency}` : formatAmount(snap.balance, snap.currency)}</div>
+        <div class="hero-balance ${balAnimClass}">${state.balanceHidden ? `•••••• ${snap.currency}` : formatAmount(snap.balance, snap.currency)}</div>
         <div class="hero-metrics">
           <div class="hero-tile">
             <span class="hero-tile-icon inc">${ICONS.arrowDown}</span>
@@ -398,7 +663,7 @@
         </div>
       </section>
 
-      <button type="button" class="voucher-entry-card glass-surface" id="openVouchersCardBtn">
+      <button type="button" class="voucher-entry-card glass-surface fx-card-in" id="openVouchersCardBtn" style="--stagger:1;">
         <span class="voucher-icon-box">🍽️</span>
         <div style="flex:1;min-width:0;">
           <strong style="font-size:14.5px;display:block;">Bonuri de masă</strong>
@@ -412,14 +677,14 @@
 
       ${reminderHtml}
 
-      <div class="quick-actions">
+      <div class="quick-actions fx-card-in" style="--stagger:2;">
         <button type="button" class="quick-orb-btn" data-add-type="EXPENSE"><span class="orb-circle exp">${ICONS.arrowUp}</span><span class="quick-orb-label">Cheltuială</span></button>
         <button type="button" class="quick-orb-btn" data-add-type="INCOME"><span class="orb-circle inc">${ICONS.arrowDown}</span><span class="quick-orb-label">Venit</span></button>
         <button type="button" class="quick-orb-btn" data-go-stats="1"><span class="orb-circle pri">${ICONS.chart}</span><span class="quick-orb-label">Bugete</span></button>
         <button type="button" class="quick-orb-btn" data-go-advisor="1"><span class="orb-circle gold">${ICONS.sparkle}</span><span class="quick-orb-label">Întreabă AI</span></button>
       </div>
 
-      <button type="button" class="card glass-surface" data-go-advisor="1" style="text-align:left;display:flex;flex-direction:column;gap:10px;border-color:rgba(234,194,110,0.35);">
+      <button type="button" class="card glass-surface fx-card-in" data-go-advisor="1" style="--stagger:3;text-align:left;display:flex;flex-direction:column;gap:10px;border-color:rgba(234,194,110,0.35);">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <strong style="font-size:14px;display:inline-flex;align-items:center;gap:6px;color:var(--gold);">${ICONS.sparkle}<span style="color:var(--text);">Gemini AI • Puls financiar</span></strong>
           <span class="live-badge"><i class="live-dot"></i>Live</span>
@@ -427,7 +692,7 @@
         ${aiSummaryHtml}
       </button>
 
-      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:10px;">
+      <div class="card glass-surface fx-card-in" style="--stagger:4;display:flex;flex-direction:column;gap:10px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <div>
             <strong style="font-size:14px;">Buget lunar</strong>
@@ -452,24 +717,26 @@
         ${state.transactions.length ? '<button type="button" class="link-btn" id="seeAllTxBtn">Tot istoricul</button>' : ''}
       </div>
 
-      ${snap.monthTx.length ? `<div class="card glass-surface ledger-card">${snap.monthTx.slice(0, 5).map(txRowHtml).join('')}</div>` : `
-        <div class="card glass-surface empty-state">
+      ${snap.monthTx.length ? `<div class="card glass-surface ledger-card fx-card-in" style="--stagger:5;">${snap.monthTx.slice(0, 5).map(txRowHtml).join('')}</div>` : `
+        <div class="card glass-surface empty-state fx-card-in" style="--stagger:5;">
           <img src="./assets/empty-wallet.jpg" alt="Portofel Smart Money" />
           <h3 style="font-size:16px;">Portofoliul tău e pregătit</h3>
-          <p class="muted" style="max-width:290px;">Înregistrează primul venit sau cheltuială. Datele rămân privat pe telefon.</p>
+          <p class="muted" style="max-width:290px;">Înregistrează primul venit sau cheltuială. Datele se salvează în Firebase.</p>
           <button type="button" class="btn-primary" data-add-type="EXPENSE" style="width:auto;padding:0 22px;min-height:46px;margin-top:4px;">+ Adaugă prima tranzacție</button>
         </div>`}`;
 
-    $('openPersonalizationBtn').onclick = () => { state.showPersonalization = true; renderMain(); };
-    $('openSettingsBtn').onclick = openSettingsModal;
-    $('openVouchersCardBtn').onclick = () => { state.showVouchers = true; renderMain(); };
-    $('toggleBalanceBtn').onclick = () => { state.balanceHidden = !state.balanceHidden; haptic(6); renderMain(); };
+    $('openPersonalizationBtn').onclick = () => { playFxSound('tap'); state.showPersonalization = true; renderMain(); };
+    $('openSettingsBtn').onclick = () => { playFxSound('tap'); openSettingsModal(); };
+    $('openVouchersCardBtn').onclick = () => { playFxSound('switch'); state.showVouchers = true; renderMain(); };
+    $('toggleBalanceBtn').onclick = () => { state.balanceHidden = !state.balanceHidden; state.balanceAnim = true; haptic(6); playFxSound('tap'); renderMain(); };
     $('editBudgetBtn').onclick = openBudgetModal;
     if ($('seeAllTxBtn')) $('seeAllTxBtn').onclick = () => switchTab('transactions');
   }
 
   /* ---------- MEAL VOUCHERS SCREEN ---------- */
   function renderVouchers(snap) {
+    const voucherAnim = state.monthAnim || 'fx-card-in';
+    state.monthAnim = '';
     $('screen-vouchers').innerHTML = `
       <header class="exec-header">
         <button type="button" class="icon-circle-btn glass-surface" id="vouchersBackBtn" aria-label="Înapoi">${ICONS.left}</button>
@@ -485,7 +752,8 @@
         <button type="button" class="icon-btn-sm" data-shift-month="1">${ICONS.right}</button>
       </div>
 
-      <section class="voucher-hero">
+      <section class="voucher-hero ${voucherAnim}">
+        <div class="hero-sheen-sweep" aria-hidden="true"></div>
         <div class="hero-top">
           <span style="font-size:13px;opacity:0.9;">🍽️ Sold bonuri disponibil</span>
           <span class="hero-badge" style="color:#FFD885;border-color:rgba(255,216,133,0.45);">Separat de salariu</span>
@@ -563,14 +831,19 @@
             amount = Number($('vDirectAmt').value) || 0;
           }
           if (amount <= 0) return;
-          state.transactions.unshift({
+          const tx = {
             id: Date.now(), syncId: Store.genId(), title, amount,
             type: 'INCOME', category: 'OTHER_INCOME', note,
             timestamp: Date.now(), isRecurring: false, source: 'MANUAL',
             wallet: 'MEAL_VOUCHERS', updatedAt: Date.now(),
-          });
+          };
+          state.transactions.unshift(tx);
           Store.saveTransactions(state.transactions);
+          markNewTx(tx.syncId);
           closeModal();
+          haptic(14);
+          playFxSound('income');
+          spawnBurst('gold');
           toast('Bonuri de masă încărcate!');
           renderMain();
         };
@@ -722,6 +995,9 @@
         state.savingsGoals = state.savingsGoals.map((g) => g.syncId === b.dataset.contribGoal
           ? { ...g, currentAmount: (Number(g.currentAmount) || 0) + amt, updatedAt: Date.now() } : g);
         Store.saveSavingsGoals(state.savingsGoals);
+        haptic(14);
+        playFxSound('goal');
+        spawnBurst('income', b);
         toast(`+${formatAmount(amt, state.prefs.currency)} adăugat`);
         renderMain();
       };
@@ -735,7 +1011,7 @@
       analysisCard = `
         <div class="card glass-surface" style="display:flex;flex-direction:column;gap:10px;">
           <strong style="font-size:15px;">Conectează Gemini AI</strong>
-          <p class="muted">Adaugă cheia ta Gemini API (salvată strict local) pentru analiză live, scanare bon și dictare.</p>
+          <p class="muted">Adaugă cheia ta Gemini API (salvată privat în contul Firebase) pentru analiză live, scanare bon și dictare.</p>
           <button type="button" class="btn-primary" id="connectGeminiBtn" style="min-height:46px;">Configurează cheia Gemini</button>
         </div>`;
     } else if (state.aiStatus === 'loading') {
@@ -922,56 +1198,132 @@
     const p = state.prefs;
     const pct = Math.round(p.glassIntensity * 100);
     const label = p.glassIntensity < 0.45 ? 'Subtil' : p.glassIntensity < 0.78 ? 'Echilibrat' : 'Intens';
+    const rootStyles = getComputedStyle(document.documentElement);
+    const livePrimary = rootStyles.getPropertyValue('--primary').trim() || '#3ED6A0';
+    const liveGold = rootStyles.getPropertyValue('--gold').trim() || '#EAC26E';
+    const activeHero = resolveHeroStyle(p, livePrimary, liveGold);
+
     $('screen-personalization').innerHTML = `
       <header class="exec-header">
         <button type="button" class="icon-circle-btn glass-surface" id="persBackBtn" aria-label="Înapoi">${ICONS.left}</button>
-        <div style="flex:1;"><h1 style="font-size:21px;">Personalizare</h1><div class="exec-sub">Culori, card principal și Liquid Glass</div></div>
+        <div style="flex:1;"><h1 style="font-size:21px;">Personalizare</h1><div class="exec-sub">Culori, card principal și efecte</div></div>
         <button type="button" class="icon-circle-btn glass-surface" id="persResetBtn" aria-label="Resetează">${ICONS.refresh}</button>
       </header>
+
+      <section class="preview-hero fx-card-in" style="position:relative;overflow:hidden;box-shadow:0 16px 34px rgba(0,0,0,0.28);">
+        <div class="hero-sheen-sweep" aria-hidden="true"></div>
+        <div style="position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:12px;opacity:0.85;">Previzualizare card principal</span>
+          <span class="hero-badge" id="previewHeroBadge">${esc(activeHero.label)}</span>
+        </div>
+        <div style="position:relative;z-index:1;font-size:26px;font-weight:800;letter-spacing:-0.6px;">${formatAmount(2450, p.currency)}</div>
+        <div style="position:relative;z-index:1;display:flex;gap:14px;margin-top:8px;font-size:11.5px;opacity:0.86;">
+          <span>↗ Venit: ${formatAmount(5200, p.currency)}</span>
+          <span>↙ Cheltuieli: ${formatAmount(2750, p.currency)}</span>
+        </div>
+      </section>
+
       <div class="card glass-surface" style="display:flex;flex-direction:column;gap:10px;">
         <strong>Mod vizual</strong>
         <div class="segmented">
           ${[['system', 'Sistem'], ['light', 'Luminos'], ['dark', 'Întunecat']].map(([v, l]) => `<button type="button" class="seg-btn ${p.themeMode === v ? 'active' : ''}" data-theme-mode="${v}">${l}</button>`).join('')}
         </div>
       </div>
+
       <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
         <strong>Paletă &amp; Culoare de accent</strong>
         <div class="swatch-grid">
           ${PALETTES.map((pl) => `<button type="button" class="swatch-card ${p.accentPalette === pl.id ? 'active' : ''}" data-palette="${pl.id}"><span class="swatch-dot" style="background:linear-gradient(135deg,${pl.dark},${pl.secondary});"></span><span>${pl.label}</span></button>`).join('')}
         </div>
         <label class="toggle-row" style="margin-top:4px;">
-          <div><strong style="font-size:13.5px;">Accent liber</strong><div class="muted">${esc(p.customAccentHex)}</div></div>
-          <input type="color" id="customColorInput" value="${esc(p.customAccentHex)}" style="width:46px;height:38px;border:none;border-radius:10px;background:none;" />
+          <div><strong style="font-size:13.5px;">Accent liber</strong><div class="muted" id="customAccentHexText">${esc(p.customAccentHex)}</div></div>
+          <input type="color" id="customColorInput" value="${esc(p.customAccentHex)}" style="width:46px;height:38px;border:none;border-radius:10px;background:none;cursor:pointer;" />
         </label>
       </div>
-      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:10px;">
-        <strong>Stil card principal</strong>
-        <div class="swatch-grid">
-          ${Object.entries(HERO_STYLES).map(([id, h]) => `<button type="button" class="swatch-card ${p.heroCardStyle === id ? 'active' : ''}" data-hero="${id}"><span class="swatch-dot" style="background:linear-gradient(135deg,${h.start},${h.mid},${h.end});"></span><span>${h.label}</span></button>`).join('')}
+
+      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>Stil card principal</strong>
+          <span class="muted" style="font-size:11.5px;">Metalic • Dinamic</span>
         </div>
+        <div class="swatch-grid swatch-grid-4">
+          ${Object.entries(HERO_STYLES).map(([id, h]) => {
+            const swatch = id === 'match' ? resolveHeroStyle({ ...p, heroCardStyle: 'match' }, livePrimary, liveGold) : h;
+            return `<button type="button" class="swatch-card ${p.heroCardStyle === id ? 'active' : ''}" data-hero="${id}"><span class="swatch-dot" style="background:linear-gradient(135deg,${swatch.start},${swatch.mid},${swatch.end});"></span><span>${h.label}</span></button>`;
+          }).join('')}
+        </div>
+        <label class="toggle-row" style="margin-top:2px;">
+          <div><strong style="font-size:13.5px;">Culoare card liberă</strong><div class="muted" id="customHeroHexText">${esc(p.customHeroHex || '#0A5E42')}${p.heroCardStyle === 'custom' ? ' • Activ' : ''}</div></div>
+          <input type="color" id="customHeroColorInput" value="${esc(p.customHeroHex || '#0A5E42')}" style="width:46px;height:38px;border:none;border-radius:10px;background:none;cursor:pointer;" />
+        </label>
       </div>
+
       <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
         <div class="toggle-row">
           <div><strong>Efect Liquid Glass</strong><div class="muted">Reflexii translucide și fundal ambiental</div></div>
           <label class="switch"><input type="checkbox" id="glassToggle" ${p.liquidGlassEnabled ? 'checked' : ''} /><span class="slider"></span></label>
         </div>
         ${p.liquidGlassEnabled ? `<div style="display:flex;flex-direction:column;gap:6px;"><div style="display:flex;justify-content:space-between;font-size:12.5px;"><span>Intensitate sticlă</span><strong>${label} (${pct}%)</strong></div><input type="range" class="range" id="glassSlider" min="20" max="100" value="${pct}" /></div>` : ''}
+      </div>
+
+      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="toggle-row">
+          <div><strong>Efecte tactile &amp; animații</strong><div class="muted">Ondulare la atingere, tranziții și particule la mișcări</div></div>
+          <label class="switch"><input type="checkbox" id="effectsToggle" ${p.effectsEnabled !== false ? 'checked' : ''} /><span class="slider"></span></label>
+        </div>
+        <div class="divider"></div>
+        <div class="toggle-row">
+          <div><strong>Sunete discrete la acțiuni</strong><div class="muted">Feedback audio subtil la venituri, cheltuieli și tap</div></div>
+          <label class="switch"><input type="checkbox" id="soundsToggle" ${p.soundsEnabled !== false ? 'checked' : ''} /><span class="slider"></span></label>
+        </div>
       </div>`;
 
-    const savePrefs = (patch) => {
+    const applyAndSave = (patch, rerender = true) => {
       state.prefs = { ...state.prefs, ...patch };
       Store.savePreferences(state.prefs);
       applyPreferences(state.prefs);
-      renderPersonalization();
+      if (rerender) renderPersonalization();
     };
-    $('persBackBtn').onclick = () => { state.showPersonalization = false; renderMain(); };
-    $('persResetBtn').onclick = () => { savePrefs({ themeMode: 'dark', accentPalette: 'emerald', heroCardStyle: 'emerald', liquidGlassEnabled: true, glassIntensity: 0.65 }); toast('Stil implicit restaurat'); };
-    document.querySelectorAll('[data-theme-mode]').forEach((b) => { b.onclick = () => savePrefs({ themeMode: b.dataset.themeMode }); });
-    document.querySelectorAll('[data-palette]').forEach((b) => { b.onclick = () => savePrefs({ accentPalette: b.dataset.palette }); });
-    document.querySelectorAll('[data-hero]').forEach((b) => { b.onclick = () => savePrefs({ heroCardStyle: b.dataset.hero }); });
-    $('customColorInput').oninput = (e) => savePrefs({ accentPalette: 'custom', customAccentHex: e.target.value });
-    $('glassToggle').onchange = (e) => savePrefs({ liquidGlassEnabled: e.target.checked });
-    if ($('glassSlider')) $('glassSlider').oninput = (e) => savePrefs({ glassIntensity: Number(e.target.value) / 100 });
+
+    $('persBackBtn').onclick = () => { playFxSound('tap'); state.showPersonalization = false; renderMain(); };
+    $('persResetBtn').onclick = () => {
+      applyAndSave({
+        themeMode: 'dark',
+        accentPalette: 'emerald',
+        heroCardStyle: 'emerald',
+        customHeroHex: '#0A5E42',
+        liquidGlassEnabled: true,
+        glassIntensity: 0.65,
+        effectsEnabled: true,
+        soundsEnabled: true,
+      });
+      playFxSound('goal');
+      spawnBurst('primary', $('persResetBtn'));
+      toast('Stil implicit restaurat');
+    };
+    document.querySelectorAll('[data-theme-mode]').forEach((b) => { b.onclick = () => { playFxSound('switch'); applyAndSave({ themeMode: b.dataset.themeMode }); }; });
+    document.querySelectorAll('[data-palette]').forEach((b) => { b.onclick = () => { playFxSound('tap'); applyAndSave({ accentPalette: b.dataset.palette }); }; });
+    document.querySelectorAll('[data-hero]').forEach((b) => { b.onclick = () => { playFxSound('tap'); applyAndSave({ heroCardStyle: b.dataset.hero }); }; });
+
+    $('customColorInput').oninput = (e) => {
+      applyAndSave({ accentPalette: 'custom', customAccentHex: e.target.value }, false);
+      if ($('customAccentHexText')) $('customAccentHexText').textContent = e.target.value;
+      document.querySelectorAll('[data-palette]').forEach((el) => el.classList.remove('active'));
+    };
+    $('customColorInput').onchange = () => renderPersonalization();
+
+    $('customHeroColorInput').oninput = (e) => {
+      applyAndSave({ heroCardStyle: 'custom', customHeroHex: e.target.value }, false);
+      if ($('customHeroHexText')) $('customHeroHexText').textContent = `${e.target.value} • Activ`;
+      if ($('previewHeroBadge')) $('previewHeroBadge').textContent = 'Personalizat';
+      document.querySelectorAll('[data-hero]').forEach((el) => el.classList.remove('active'));
+    };
+    $('customHeroColorInput').onchange = () => { playFxSound('tap'); renderPersonalization(); };
+
+    $('glassToggle').onchange = (e) => { playFxSound('switch'); applyAndSave({ liquidGlassEnabled: e.target.checked }); };
+    if ($('glassSlider')) $('glassSlider').oninput = (e) => applyAndSave({ glassIntensity: Number(e.target.value) / 100 });
+    $('effectsToggle').onchange = (e) => { applyAndSave({ effectsEnabled: e.target.checked }); if (e.target.checked) playFxSound('goal'); };
+    $('soundsToggle').onchange = (e) => { applyAndSave({ soundsEnabled: e.target.checked }); if (e.target.checked) playFxSound('goal'); };
   }
 
   /* ---------- MODALS & SMART CAPTURE ---------- */
@@ -1084,16 +1436,23 @@
         $('commitDraftsBtn').onclick = () => {
           const picked = items.filter((d) => d.selected);
           const nowTs = Date.now();
+          let firstSyncId = null;
           picked.forEach((d, idx) => {
+            const syncId = Store.genId();
+            if (idx === 0) firstSyncId = syncId;
             state.transactions.unshift({
-              id: nowTs + idx, syncId: Store.genId(),
+              id: nowTs + idx, syncId,
               title: d.title, amount: d.amount, type: d.type, category: d.category,
               note: d.note || '', timestamp: d.timestamp, isRecurring: false,
               source: d.source, wallet: d.wallet, updatedAt: nowTs,
             });
           });
           Store.saveTransactions(state.transactions);
+          markNewTx(firstSyncId);
           closeModal();
+          haptic(14);
+          playFxSound('income');
+          spawnBurst('primary');
           toast(`${picked.length} tranzacții salvate`);
           renderMain();
         };
@@ -1106,7 +1465,10 @@
     let type = existing ? existing.type : defaultType;
     let wallet = existing ? (existing.wallet || 'MAIN') : defaultWallet;
     let catId = existing ? existing.category : (type === 'INCOME' ? 'SALARY' : 'FOOD');
-    const dateIso = new Date(existing ? existing.timestamp : Date.now()).toISOString().slice(0, 10);
+    const todayIso = formatLocalIso(Date.now());
+    const yesterdayIso = formatLocalIso(Date.now() - 86400000);
+    const twoDaysAgoIso = formatLocalIso(Date.now() - 2 * 86400000);
+    let dateVal = formatLocalIso(existing ? existing.timestamp : Date.now());
 
     const draw = () => {
       const cats = CATEGORIES.filter((c) => c.type === type);
@@ -1128,24 +1490,57 @@
           <div class="field"><label>Sumă (${state.prefs.currency})</label><input class="input input-lg" type="number" step="0.01" inputmode="decimal" name="amount" value="${existing ? existing.amount : ''}" placeholder="0" required /></div>
           <div class="field"><label>Descriere</label><input class="input" name="title" value="${existing ? esc(existing.title) : ''}" placeholder="ex. Mega Image, Chirie, Salariu…" required /></div>
           <div class="field"><label>Categorie</label><div class="chip-wrap">${cats.map((c) => `<button type="button" class="chip ${catId === c.id ? 'active' : ''}" data-pick-cat="${c.id}">${c.emoji} ${c.label}</button>`).join('')}</div></div>
-          <div class="field"><label>Data</label><input class="input" type="date" name="date" value="${dateIso}" /></div>
+          <div class="field">
+            <label>Data</label>
+            <div class="chip-wrap" style="margin-bottom:4px;">
+              <button type="button" class="chip ${dateVal === todayIso ? 'active' : ''}" data-quick-date="${todayIso}">Astăzi</button>
+              <button type="button" class="chip ${dateVal === yesterdayIso ? 'active' : ''}" data-quick-date="${yesterdayIso}">Ieri</button>
+              <button type="button" class="chip ${dateVal === twoDaysAgoIso ? 'active' : ''}" data-quick-date="${twoDaysAgoIso}">Alaltăieri</button>
+            </div>
+            <div class="date-input-shell">
+              <span class="date-input-icon" aria-hidden="true">${ICONS.calendar}</span>
+              <input class="date-native-input" type="date" name="date" id="txDateInput" value="${dateVal}" required />
+            </div>
+          </div>
           <div class="field"><label>Notiță (opțional)</label><input class="input" name="note" value="${existing ? esc(existing.note || '') : ''}" /></div>
           <div class="toggle-row"><span>Tranzacție recurentă lunar</span><label class="switch"><input type="checkbox" name="recurring" ${existing?.isRecurring ? 'checked' : ''} /><span class="slider"></span></label></div>
           <button type="submit" class="btn-primary">Salvează</button>
         </form>`, (sheet) => {
-        sheet.querySelectorAll('[data-tx-type]').forEach((b) => { b.onclick = () => { type = b.dataset.txType; draw(); }; });
-        sheet.querySelectorAll('[data-tx-wallet]').forEach((b) => { b.onclick = () => { wallet = b.dataset.txWallet; draw(); }; });
+        sheet.querySelectorAll('[data-tx-type]').forEach((b) => { b.onclick = () => { playFxSound('switch'); type = b.dataset.txType; draw(); }; });
+        sheet.querySelectorAll('[data-tx-wallet]').forEach((b) => { b.onclick = () => { playFxSound('switch'); wallet = b.dataset.txWallet; draw(); }; });
         sheet.querySelectorAll('[data-pick-cat]').forEach((b) => {
           b.onclick = () => {
+            playFxSound('tap');
             catId = b.dataset.pickCat;
             sheet.querySelectorAll('[data-pick-cat]').forEach((x) => x.classList.toggle('active', x === b));
           };
         });
+        const syncDateChips = () => {
+          sheet.querySelectorAll('[data-quick-date]').forEach((c) => {
+            c.classList.toggle('active', c.dataset.quickDate === dateVal);
+          });
+        };
+        sheet.querySelectorAll('[data-quick-date]').forEach((b) => {
+          b.onclick = () => {
+            playFxSound('tap');
+            dateVal = b.dataset.quickDate;
+            if ($('txDateInput')) $('txDateInput').value = dateVal;
+            syncDateChips();
+          };
+        });
+        if ($('txDateInput')) {
+          $('txDateInput').onchange = (ev) => {
+            dateVal = ev.target.value || todayIso;
+            syncDateChips();
+          };
+        }
         if ($('deleteTxBtn')) {
           $('deleteTxBtn').onclick = () => {
             state.transactions = state.transactions.filter((t) => t.id !== existing.id);
             Store.saveTransactions(state.transactions);
             closeModal();
+            haptic(18);
+            playFxSound('delete');
             toast('Tranzacție ștearsă');
             renderMain();
           };
@@ -1156,8 +1551,8 @@
           const amount = Number(fd.get('amount'));
           const title = String(fd.get('title') || '').trim();
           if (!(amount > 0) || !title) return;
-          const dateVal = String(fd.get('date') || dateIso);
-          const ts = new Date(`${dateVal}T12:00:00`).getTime() || Date.now();
+          const submittedDate = String(fd.get('date') || dateVal || todayIso);
+          const ts = new Date(`${submittedDate}T12:00:00`).getTime() || Date.now();
           const item = {
             id: existing ? existing.id : Date.now(),
             syncId: existing?.syncId || Store.genId(),
@@ -1172,8 +1567,11 @@
           if (existing) state.transactions = state.transactions.map((t) => (t.id === existing.id ? item : t));
           else state.transactions.unshift(item);
           Store.saveTransactions(state.transactions);
+          markNewTx(item.syncId);
           closeModal();
-          haptic(12);
+          haptic(14);
+          playFxSound(type === 'INCOME' ? 'income' : 'expense');
+          spawnBurst(type === 'INCOME' ? 'income' : 'expense');
           toast(existing ? 'Tranzacție actualizată' : 'Tranzacție adăugată');
           renderMain();
         };
@@ -1282,8 +1680,8 @@
 
   function openGeminiKeyModal() {
     openModal(`
-      <h2 class="section-title">Cheie Gemini API (local)</h2>
-      <p class="muted">Cheia se salvează exclusiv în memoria acestui telefon și nu este trimisă altui server.</p>
+      <h2 class="section-title">Cheie Gemini API (cont cloud)</h2>
+      <p class="muted">Cheia se salvează exclusiv în profilul tău privat Firebase și sincronizează analiza pe dispozitivele tale.</p>
       <form id="keyForm" style="display:flex;flex-direction:column;gap:12px;">
         <input class="input" type="password" name="key" value="${esc(state.geminiKey)}" placeholder="AIza..." />
         <button type="submit" class="btn-primary">Salvează &amp; Analizează</button>
@@ -1311,8 +1709,8 @@
         <button type="button" class="btn-outline" id="exportBackupBtn">Export JSON</button>
         <button type="button" class="btn-outline" id="importBackupBtn">Import JSON</button>
       </div>
-      <button type="button" class="btn-outline" id="lockAppBtn">${ICONS.lock}<span>Blochează aplicația</span></button>
-      <button type="button" class="btn-danger" id="clearDataBtn">Șterge toate datele locale</button>`, (sheet) => {
+      <button type="button" class="btn-outline" id="signOutBtn">${ICONS.lock}<span>Deconectează-te</span></button>
+      <button type="button" class="btn-danger" id="clearDataBtn">Șterge toate datele din cloud</button>`, (sheet) => {
       $('settingsPersBtn').onclick = () => { closeModal(); state.showPersonalization = true; renderMain(); };
       $('settingsKeyBtn').onclick = () => { closeModal(); openGeminiKeyModal(); };
       sheet.querySelectorAll('[data-currency]').forEach((b) => {
@@ -1327,10 +1725,21 @@
         toast('Backup JSON v2 exportat');
       };
       $('importBackupBtn').onclick = () => { closeModal(); $('backupFileInput').click(); };
-      $('lockAppBtn').onclick = () => { closeModal(); state.unlocked = false; renderAll(); };
-      $('clearDataBtn').onclick = () => {
-        if (confirm('Sigur ștergi toate tranzacțiile, bonurile, recurențele și obiectivele locale?')) {
-          Store.clearAllData();
+      $('signOutBtn').onclick = async () => {
+        closeModal();
+        await Store.signOut();
+        state.unlocked = false;
+        state.pinVerified = false;
+        state.pinInput = '';
+        state.pinError = '';
+        state.authError = '';
+        state.chat = [];
+        renderAll();
+        toast('Te-ai deconectat');
+      };
+      $('clearDataBtn').onclick = async () => {
+        if (confirm('Sigur ștergi toate tranzacțiile, bonurile, recurențele și obiectivele din Firebase?')) {
+          await Store.clearAllData();
           state.transactions = [];
           state.budgets = {};
           state.recurringRules = [];
@@ -1340,7 +1749,7 @@
           state.chat = [];
           closeModal();
           renderMain();
-          toast('Datele locale au fost șterse');
+          toast('Datele din Firebase au fost șterse');
         }
       };
     });
@@ -1395,7 +1804,7 @@
         const text = await file.text();
         openModal(`
           <h2 class="section-title">Importă backup Smart Money</h2>
-          <p class="muted">Vrei să îmbini datele noi cu cele existente (fără duplicate) sau să înlocuiești complet datele locale?</p>
+          <p class="muted">Vrei să îmbini datele noi cu cele existente (fără duplicate) sau să înlocuiești complet datele din Firebase?</p>
           <button type="button" class="btn-primary" id="mergeBackupBtn">Îmbină fără duplicate</button>
           <button type="button" class="btn-danger" id="replaceBackupBtn">Înlocuiește tot</button>`, () => {
           const finish = (replace) => {
@@ -1430,7 +1839,14 @@
     state.showPersonalization = false;
     state.showVouchers = false;
     haptic(6);
+    playFxSound('switch');
     renderMain();
+    const activeDock = $('bottomDock')?.querySelector(`.dock-item[data-tab="${tab}"]`);
+    if (activeDock) {
+      activeDock.classList.remove('fx-orb-pop');
+      void activeDock.offsetWidth;
+      activeDock.classList.add('fx-orb-pop');
+    }
   }
 
   function renderMain() {
@@ -1472,12 +1888,13 @@
 
   function setupInstallBanner() {
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-    if (isStandalone || localStorage.getItem('sm_hide_install') === '1') return;
+    if (isStandalone || state.installBannerDismissed) return;
     const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
     let deferredPrompt = null;
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredPrompt = e;
+      if (state.installBannerDismissed) return;
       $('installHint').textContent = 'Adaugă pe ecranul principal pentru experiență nativă.';
       $('installActionBtn').classList.remove('hidden');
       $('installBanner').classList.remove('hidden');
@@ -1489,18 +1906,86 @@
       await deferredPrompt.userChoice;
       $('installBanner').classList.add('hidden');
     };
-    $('installCloseBtn').onclick = () => { localStorage.setItem('sm_hide_install', '1'); $('installBanner').classList.add('hidden'); };
+    $('installCloseBtn').onclick = () => {
+      state.installBannerDismissed = true;
+      $('installBanner').classList.add('hidden');
+    };
+  }
+
+  function bindGlobalRippleFx() {
+    if (bindGlobalRippleFx._bound) return;
+    bindGlobalRippleFx._bound = true;
+    const selector = '.btn-primary, .btn-outline, .btn-danger, .btn-pill-sm, .chip, .seg-btn, .swatch-card, .capture-row, .voucher-entry-card, .tx-row, .dock-item, .dock-add-orb, .icon-circle-btn, .icon-btn-sm, .quick-orb-btn, .cat-stat-card';
+    document.addEventListener('pointerdown', (e) => {
+      if (state.prefs.effectsEnabled === false) return;
+      const target = e.target?.closest?.(selector);
+      if (!target || target.disabled) return;
+      const rect = target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      if (!target.classList.contains('dock-add-orb') && !target.classList.contains('icon-circle-btn')) {
+        target.classList.add('fx-tap-target');
+      }
+      const size = Math.max(rect.width, rect.height) * 0.95;
+      const ripple = document.createElement('span');
+      ripple.className = 'fx-ripple';
+      ripple.style.width = `${size}px`;
+      ripple.style.height = `${size}px`;
+      ripple.style.left = `${(e.clientX || rect.left + rect.width / 2) - rect.left - size / 2}px`;
+      ripple.style.top = `${(e.clientY || rect.top + rect.height / 2) - rect.top - size / 2}px`;
+      target.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 580);
+    }, { passive: true });
+  }
+
+  function bindPinKeyboardSupport() {
+    document.addEventListener('keydown', (e) => {
+      if (state.unlocked || state.authLoading || state.pinVerified || state.authBusy) return;
+      if (/^[0-9]$/.test(e.key) && state.pinInput.length < 8) {
+        state.pinError = '';
+        state.pinInput += e.key;
+        playFxSound('tap');
+        renderAuth();
+        if (state.pinInput.length === 8) submitAccessPin();
+      } else if (e.key === 'Backspace' && state.pinInput.length > 0) {
+        state.pinInput = state.pinInput.slice(0, -1);
+        state.pinError = '';
+        renderAuth();
+      } else if (e.key === 'Enter') {
+        submitAccessPin();
+      }
+    });
+  }
+
+  function syncStateFromStore() {
+    state.transactions = Store.getTransactions();
+    state.recurringRules = Store.getRecurringRules();
+    state.savingsGoals = Store.getSavingsGoals();
+    state.monthlyAiGoals = Store.getMonthlyAiGoals();
+    state.budgets = Store.getBudgets();
+    state.prefs = Store.getPreferences();
+    state.profile = Store.getProfile();
+    state.geminiKey = Store.getGeminiKey();
+    if (state.geminiKey && state.aiStatus === 'missing_key') state.aiStatus = 'idle';
+    else if (!state.geminiKey && state.aiStatus === 'idle') state.aiStatus = 'missing_key';
   }
 
   async function init() {
     hydrateDockIcons();
     applyPreferences(state.prefs);
     setupFilePickers();
-    state.bioSupported = await Store.isBiometricSupported();
-    state.aiStatus = state.geminiKey ? 'idle' : 'missing_key';
+    bindGlobalRippleFx();
+    bindPinKeyboardSupport();
 
     $('bottomDock').querySelectorAll('.dock-item').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
-    $('dockAddBtn').onclick = () => { haptic(10); openQuickAddSheet(); };
+    $('dockAddBtn').onclick = () => {
+      haptic(10);
+      playFxSound('tap');
+      const btn = $('dockAddBtn');
+      btn.classList.remove('fx-orb-pop');
+      void btn.offsetWidth;
+      btn.classList.add('fx-orb-pop');
+      openQuickAddSheet();
+    };
     $('modalBackdrop').onclick = (e) => { if (e.target === $('modalBackdrop')) closeModal(); };
 
     const params = new URLSearchParams(window.location.search);
@@ -1512,12 +1997,34 @@
     setupInstallBanner();
     renderAll();
 
-    if (state.unlocked) {
-      const action = params.get('action');
-      if (action === 'quick-add') openQuickAddSheet();
-      else if (action === 'vouchers') { state.showVouchers = true; renderMain(); }
-      else if (action === 'add-expense') openTxModal(null, 'EXPENSE', 'MAIN');
-      else if (action === 'add-income') openTxModal(null, 'INCOME', 'MAIN');
+    try {
+      await Store.init(({ eventType, user }) => {
+        state.authLoading = false;
+        state.unlocked = Boolean(user);
+        syncStateFromStore();
+        if (eventType === 'auth' && user) {
+          runRecurringEngine();
+          if (!state.deepLinkHandled) {
+            state.deepLinkHandled = true;
+            const action = params.get('action');
+            if (action === 'quick-add') setTimeout(openQuickAddSheet, 120);
+            else if (action === 'vouchers') { state.showVouchers = true; }
+            else if (action === 'add-expense') setTimeout(() => openTxModal(null, 'EXPENSE', 'MAIN'), 120);
+            else if (action === 'add-income') setTimeout(() => openTxModal(null, 'INCOME', 'MAIN'), 120);
+          }
+        }
+        const activeId = document.activeElement?.id || '';
+        const busyIds = ['chatInput', 'txSearchInput', 'glassSlider', 'customColorInput', 'customHeroColorInput'];
+        if (eventType === 'data') {
+          applyPreferences(state.prefs);
+          if (!state.unlocked || busyIds.includes(activeId)) return;
+        }
+        renderAll();
+      });
+    } catch (err) {
+      state.authLoading = false;
+      state.authError = err?.message || 'Nu s-a putut inițializa conexiunea Firebase. Verifică internetul.';
+      renderAll();
     }
   }
 

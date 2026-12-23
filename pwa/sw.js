@@ -1,8 +1,9 @@
-const CACHE_NAME = 'smart-money-pwa-v4';
+const CACHE_NAME = 'smart-money-pwa-v6';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
+  './firebase-client.js',
   './storage.js',
   './charts.js',
   './ai.js',
@@ -45,8 +46,20 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Let external API calls (e.g., Gemini API) go straight to network.
+  // Cache immutable Firebase JS SDK modules from gstatic, let API calls hit network directly.
   if (url.origin !== self.location.origin) {
+    if (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/')) {
+      event.respondWith(
+        caches.match(req).then((cached) => cached || fetch(req).then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return response;
+        }))
+      );
+      return;
+    }
     event.respondWith(fetch(req));
     return;
   }

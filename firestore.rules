@@ -110,8 +110,34 @@ service cloud.firestore {
         data.accentPalette is string && data.accentPalette.size() >= 1 && data.accentPalette.size() <= 30 &&
         (!('customAccentHex' in data) || (data.customAccentHex is string && data.customAccentHex.size() <= 16)) &&
         data.heroCardStyle is string && data.heroCardStyle.size() >= 1 && data.heroCardStyle.size() <= 30 &&
+        (!('customHeroHex' in data) || (data.customHeroHex is string && data.customHeroHex.size() <= 16)) &&
         data.liquidGlassEnabled is bool &&
         isValidNumber(data.glassIntensity, 0.2, 1.0) &&
+        (!('effectsEnabled' in data) || data.effectsEnabled is bool) &&
+        (!('soundsEnabled' in data) || data.soundsEnabled is bool) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAiConfig(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.apiKey is string && data.apiKey.size() <= 256 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMonthlyGoal(data, userId, monthKey) {
+      return monthKey is string && monthKey.matches('^\\d{4}-\\d{2}$') &&
+        data.userId is string && data.userId == userId &&
+        data.monthKey is string && data.monthKey == monthKey &&
+        data.goalText is string && data.goalText.size() >= 1 && data.goalText.size() <= 300 &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -188,21 +214,53 @@ service cloud.firestore {
       allow delete: if isOwner(userId) && isValidId(syncId);
     }
 
+    match /users/{userId}/monthlyGoals/{monthKey} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && monthKey.matches('^\\d{4}-\\d{2}$');
+      allow create: if isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'monthKey', 'goalText', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'monthKey', 'goalText', 'createdAt', 'updatedAt']) &&
+        isValidMonthlyGoal(incoming(), userId, monthKey);
+      allow update: if isOwner(userId) &&
+        isValidMonthlyGoal(incoming(), userId, monthKey) &&
+        incoming().userId == existing().userId &&
+        incoming().monthKey == existing().monthKey &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['goalText', 'updatedAt']);
+      allow delete: if isOwner(userId) && monthKey.matches('^\\d{4}-\\d{2}$');
+    }
+
     match /users/{userId}/settings/{docId} {
       allow list: if isOwner(userId);
-      allow get: if isOwner(userId) && docId == 'preferences';
-      allow create: if isOwner(userId) &&
-        docId == 'preferences' &&
-        incoming().keys().hasAll(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'createdAt', 'updatedAt']) &&
-        isValidPreferences(incoming(), userId);
+      allow get: if isOwner(userId) && docId in ['preferences', 'profile', 'aiConfig'];
+      allow create: if isOwner(userId) && (
+        (docId == 'preferences' &&
+          incoming().keys().hasAll(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'createdAt', 'updatedAt']) &&
+          isValidPreferences(incoming(), userId)) ||
+        (docId == 'profile' &&
+          incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+          isValidProfile(incoming(), userId)) ||
+        (docId == 'aiConfig' &&
+          incoming().keys().hasAll(['userId', 'apiKey', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'apiKey', 'createdAt', 'updatedAt']) &&
+          isValidAiConfig(incoming(), userId))
+      );
       allow update: if isOwner(userId) &&
-        docId == 'preferences' &&
-        isValidPreferences(incoming(), userId) &&
         incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'updatedAt']);
-      allow delete: if isOwner(userId) && docId == 'preferences';
+        incoming().createdAt == existing().createdAt && (
+        (docId == 'preferences' &&
+          isValidPreferences(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'updatedAt'])) ||
+        (docId == 'profile' &&
+          isValidProfile(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+        (docId == 'aiConfig' &&
+          isValidAiConfig(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['apiKey', 'updatedAt']))
+      );
+      allow delete: if isOwner(userId) && docId in ['preferences', 'profile', 'aiConfig'];
     }
   }
 }

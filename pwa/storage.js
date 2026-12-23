@@ -1,16 +1,8 @@
-/* Local-only persistence, Web Crypto PBKDF2 hashing, WebAuthn Face ID / Touch ID,
-   Recurring rules engine, CSV statement parser, and Unified Backup v2 (1:1 compatible with Android) */
+/* Firebase Cloud Firestore & Auth persistence (cloud-only, IndexedDB offline cache),
+   SHA-256 Access PIN gate, Recurring rules engine, CSV parser, and Unified Backup v2 */
 window.SmartStorage = (() => {
-  const KEYS = {
-    tx: 'sm_transactions_v1',
-    budgets: 'sm_budgets_v1',
-    prefs: 'sm_preferences_v1',
-    profile: 'sm_profile_v1',
-    geminiKey: 'sm_gemini_key_v1',
-    recurring: 'sm_recurring_v1',
-    goals: 'sm_goals_v1',
-    monthlyAiGoals: 'sm_monthly_ai_goals_v1',
-  };
+  // SHA-256 digest of access PIN (never stored in plaintext)
+  const ACCESS_PIN_HASH = '8c03d4b463ca630bde26234c3c5d785891e7e2270b91c8cbcd20a62fff31d27e';
 
   const DEFAULT_PREFS = {
     monthlyBudget: 4000,
@@ -19,72 +11,154 @@ window.SmartStorage = (() => {
     accentPalette: 'emerald',
     customAccentHex: '#3ED6A0',
     heroCardStyle: 'emerald',
+    customHeroHex: '#0A5E42',
     liquidGlassEnabled: true,
     glassIntensity: 0.65,
+    effectsEnabled: true,
+    soundsEnabled: true,
   };
 
+  let fb = null;
+  let currentUser = null;
+  let onChangeCb = null;
+  let unsubscribers = [];
+
+  const cache = {
+    transactions: [], // active only (not soft-deleted)
+    allTransactions: [], // includes soft-deleted for recurring idempotency
+    budgets: {},
+    recurringRules: [],
+    allRecurringRules: [],
+    savingsGoals: [],
+    allSavingsGoals: [],
+    monthlyAiGoals: {},
+    prefs: { ...DEFAULT_PREFS },
+    profile: null,
+    geminiKey: '',
+    remoteTxIds: new Set(),
+    remoteRuleIds: new Set(),
+    remoteGoalIds: new Set(),
+    remoteBudgetIds: new Set(),
+    remoteMonthlyGoalIds: new Set(),
+    remoteSettingIds: new Set(),
+    syncing: false,
+  };
+
+  function resetCache() {
+    cache.transactions = [];
+    cache.allTransactions = [];
+    cache.budgets = {};
+    cache.recurringRules = [];
+    cache.allRecurringRules = [];
+    cache.savingsGoals = [];
+    cache.allSavingsGoals = [];
+    cache.monthlyAiGoals = {};
+    cache.prefs = { ...DEFAULT_PREFS };
+    cache.profile = null;
+    cache.geminiKey = '';
+    cache.remoteTxIds.clear();
+    cache.remoteRuleIds.clear();
+    cache.remoteGoalIds.clear();
+    cache.remoteBudgetIds.clear();
+    cache.remoteMonthlyGoalIds.clear();
+    cache.remoteSettingIds.clear();
+  }
+
+  function sanitizeId(raw) {
+    const clean = String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
+    return clean || `id-${Date.now()}`;
+  }
+
   function genId() {
-    if (crypto && crypto.randomUUID) return crypto.randomUUID();
-    return `id-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    if (crypto && crypto.randomUUID) return sanitizeId(crypto.randomUUID());
+    return sanitizeId(`id-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   }
 
-  function readJson(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch {
-      return fallback;
-    }
-  }
-
-  function writeJson(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
+  function clampNum(val, min, max, fallback) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
   }
 
   function normalizeTx(tx) {
     const now = Date.now();
+    const type = String(tx.type || 'EXPENSE').toUpperCase() === 'INCOME' ? 'INCOME' : 'EXPENSE';
+    const syncId = sanitizeId(tx.syncId || genId());
     return {
-      id: tx.id || now + Math.floor(Math.random() * 1000),
-      syncId: tx.syncId || genId(),
-      title: String(tx.title || 'Tranzacție').trim(),
-      amount: Math.max(0.01, Number(tx.amount) || 0.01),
-      type: String(tx.type || 'EXPENSE').toUpperCase() === 'INCOME' ? 'INCOME' : 'EXPENSE',
-      category: String(tx.category || (tx.type === 'INCOME' ? 'SALARY' : 'OTHER_EXPENSE')).toUpperCase(),
-      note: String(tx.note || '').trim(),
-      timestamp: Number(tx.timestamp) || now,
+      id: tx.id || syncId,
+      syncId,
+      title: String(tx.title || 'Tranzacție').trim().slice(0, 120) || 'Tranzacție',
+      amount: clampNum(tx.amount, 0.01, 100000000, 0.01),
+      type,
+      category: String(tx.category || (type === 'INCOME' ? 'SALARY' : 'OTHER_EXPENSE')).toUpperCase().slice(0, 40),
+      note: String(tx.note || '').trim().slice(0, 500),
+      timestamp: Math.max(1, Math.round(Number(tx.timestamp) || now)),
       isRecurring: Boolean(tx.isRecurring || tx.source === 'RECURRING'),
-      source: String(tx.source || 'MANUAL').toUpperCase(),
-      recurringRuleId: tx.recurringRuleId || null,
+      source: ['MANUAL', 'RECEIPT', 'CSV', 'VOICE', 'RECURRING'].includes(String(tx.source || '').toUpperCase())
+        ? String(tx.source).toUpperCase()
+        : 'MANUAL',
+      recurringRuleId: tx.recurringRuleId ? String(tx.recurringRuleId).slice(0, 128) : null,
       wallet: String(tx.wallet || 'MAIN').toUpperCase() === 'MEAL_VOUCHERS' ? 'MEAL_VOUCHERS' : 'MAIN',
-      updatedAt: Number(tx.updatedAt) || Number(tx.timestamp) || now,
-      deletedAt: tx.deletedAt ? Number(tx.deletedAt) : null,
+      updatedAt: Math.round(Number(tx.updatedAt) || Number(tx.timestamp) || now),
+      deletedAt: tx.deletedAt !== null && tx.deletedAt !== undefined ? Math.max(0, Math.round(Number(tx.deletedAt))) : null,
     };
   }
 
-  function bufToB64(buf) {
-    const bytes = new Uint8Array(buf);
-    let bin = '';
-    bytes.forEach((b) => { bin += String.fromCharCode(b); });
-    return btoa(bin);
+  function normalizeRule(r) {
+    const now = Date.now();
+    const syncId = sanitizeId(r.syncId || genId());
+    const type = String(r.type || 'EXPENSE').toUpperCase() === 'INCOME' ? 'INCOME' : 'EXPENSE';
+    const freq = ['WEEKLY', 'MONTHLY', 'YEARLY'].includes(String(r.frequency || '').toUpperCase())
+      ? String(r.frequency).toUpperCase()
+      : 'MONTHLY';
+    return {
+      syncId,
+      title: String(r.title || 'Abonament').trim().slice(0, 120) || 'Abonament',
+      amount: clampNum(r.amount, 0.01, 100000000, 0.01),
+      type,
+      category: String(r.category || (type === 'INCOME' ? 'SALARY' : 'HOUSING')).toUpperCase().slice(0, 40),
+      frequency: freq,
+      dayOfMonth: clampNum(Math.round(Number(r.dayOfMonth) || 1), 1, 31, 1),
+      nextDueAt: Math.max(1, Math.round(Number(r.nextDueAt) || now)),
+      autoCreate: r.autoCreate !== false,
+      remindDaysBefore: clampNum(Math.round(Number(r.remindDaysBefore ?? 2)), 0, 30, 2),
+      active: r.active !== false,
+      updatedAt: Math.round(Number(r.updatedAt) || now),
+      deletedAt: r.deletedAt !== null && r.deletedAt !== undefined ? Math.max(0, Math.round(Number(r.deletedAt))) : null,
+    };
   }
 
-  function b64ToBuf(b64) {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-    return bytes.buffer;
+  function normalizeGoal(g) {
+    const now = Date.now();
+    const syncId = sanitizeId(g.syncId || genId());
+    return {
+      syncId,
+      title: String(g.title || 'Obiectiv').trim().slice(0, 120) || 'Obiectiv',
+      targetAmount: clampNum(g.targetAmount, 0.01, 100000000, 100),
+      currentAmount: clampNum(g.currentAmount, 0, 100000000, 0),
+      targetDate: g.targetDate !== null && g.targetDate !== undefined ? Math.max(0, Math.round(Number(g.targetDate))) : null,
+      accentKey: String(g.accentKey || 'EMERALD').trim().slice(0, 30) || 'EMERALD',
+      updatedAt: Math.round(Number(g.updatedAt) || now),
+      deletedAt: g.deletedAt !== null && g.deletedAt !== undefined ? Math.max(0, Math.round(Number(g.deletedAt))) : null,
+    };
   }
 
-  async function hashPassword(password, saltB64) {
-    const salt = saltB64 ? b64ToBuf(saltB64) : crypto.getRandomValues(new Uint8Array(16)).buffer;
-    const enc = new TextEncoder();
-    const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-    const bits = await crypto.subtle.deriveBits(
-      { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
-      keyMaterial,
-      256
-    );
-    return { salt: bufToB64(salt), hash: bufToB64(bits) };
+  function normalizePrefs(raw = {}) {
+    const p = { ...DEFAULT_PREFS, ...raw };
+    const mode = String(p.themeMode || 'dark').toLowerCase();
+    return {
+      monthlyBudget: clampNum(p.monthlyBudget, 0, 100000000, 4000),
+      currency: String(p.currency || 'RON').trim().slice(0, 10) || 'RON',
+      themeMode: ['system', 'light', 'dark'].includes(mode) ? mode : 'dark',
+      accentPalette: String(p.accentPalette || 'emerald').toLowerCase().slice(0, 30) || 'emerald',
+      customAccentHex: String(p.customAccentHex || DEFAULT_PREFS.customAccentHex).slice(0, 16),
+      heroCardStyle: String(p.heroCardStyle || 'emerald').toLowerCase().slice(0, 30) || 'emerald',
+      customHeroHex: String(p.customHeroHex || DEFAULT_PREFS.customHeroHex).slice(0, 16),
+      liquidGlassEnabled: Boolean(p.liquidGlassEnabled),
+      glassIntensity: clampNum(p.glassIntensity, 0.2, 1.0, 0.65),
+      effectsEnabled: p.effectsEnabled !== false,
+      soundsEnabled: p.soundsEnabled !== false,
+    };
   }
 
   function constantTimeEqual(a, b) {
@@ -94,46 +168,469 @@ window.SmartStorage = (() => {
     return diff === 0;
   }
 
-  async function isBiometricSupported() {
-    if (!window.PublicKeyCredential || !navigator.credentials) return false;
-    try {
-      return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-    } catch {
-      return false;
+  async function verifyAccessPin(pin) {
+    const clean = String(pin || '').trim();
+    if (!clean) return false;
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(clean));
+    const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    return constantTimeEqual(hex, ACCESS_PIN_HASH);
+  }
+
+  function nameToSyntheticEmail(fullName) {
+    const normalized = String(fullName || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.')
+      .replace(/^\.+|\.+$/g, '')
+      .slice(0, 48);
+    const localPart = normalized || 'utilizator';
+    return `${localPart}@users.smartmoney.ro`;
+  }
+
+  function notify(eventType, payload = {}) {
+    onChangeCb?.({ eventType, user: currentUser, ...payload });
+  }
+
+  function detachListeners() {
+    unsubscribers.forEach((unsub) => { try { unsub(); } catch {} });
+    unsubscribers = [];
+  }
+
+  async function writeTxDoc(uid, tx) {
+    if (!fb || !uid) return;
+    const norm = normalizeTx(tx);
+    const ref = fb.doc(fb.db, 'users', uid, 'transactions', norm.syncId);
+    const fields = {
+      title: norm.title,
+      amount: norm.amount,
+      type: norm.type,
+      category: norm.category,
+      note: norm.note,
+      timestamp: norm.timestamp,
+      source: norm.source,
+      wallet: norm.wallet,
+      updatedAt: fb.serverTimestamp(),
+    };
+    if (norm.recurringRuleId) fields.recurringRuleId = norm.recurringRuleId;
+    if (norm.deletedAt !== null) fields.deletedAt = norm.deletedAt;
+
+    if (cache.remoteTxIds.has(norm.syncId)) {
+      try {
+        await fb.updateDoc(ref, fields);
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
     }
+    cache.remoteTxIds.add(norm.syncId);
+    await fb.setDoc(ref, {
+      ...fields,
+      syncId: norm.syncId,
+      userId: uid,
+      createdAt: fb.serverTimestamp(),
+    });
   }
 
-  async function registerBiometricPasskey(displayName, email) {
-    const challenge = crypto.getRandomValues(new Uint8Array(32));
-    const userId = crypto.getRandomValues(new Uint8Array(16));
-    const credential = await navigator.credentials.create({
-      publicKey: {
-        challenge,
-        rp: { name: 'Smart Money' },
-        user: {
-          id: userId,
-          name: email || 'user@smartmoney.local',
-          displayName: displayName || 'Smart Money',
-        },
-        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
-        timeout: 60000,
-      },
+  async function writeRuleDoc(uid, rule) {
+    if (!fb || !uid) return;
+    const norm = normalizeRule(rule);
+    const ref = fb.doc(fb.db, 'users', uid, 'recurringRules', norm.syncId);
+    const fields = {
+      title: norm.title,
+      amount: norm.amount,
+      type: norm.type,
+      category: norm.category,
+      frequency: norm.frequency,
+      dayOfMonth: norm.dayOfMonth,
+      nextDueAt: norm.nextDueAt,
+      autoCreate: norm.autoCreate,
+      remindDaysBefore: norm.remindDaysBefore,
+      active: norm.active,
+      updatedAt: fb.serverTimestamp(),
+    };
+    if (norm.deletedAt !== null) fields.deletedAt = norm.deletedAt;
+
+    if (cache.remoteRuleIds.has(norm.syncId)) {
+      try {
+        await fb.updateDoc(ref, fields);
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
+    }
+    cache.remoteRuleIds.add(norm.syncId);
+    await fb.setDoc(ref, {
+      ...fields,
+      syncId: norm.syncId,
+      userId: uid,
+      createdAt: fb.serverTimestamp(),
     });
-    return bufToB64(credential.rawId);
   }
 
-  async function verifyBiometricPasskey(credentialIdB64) {
-    const challenge = crypto.getRandomValues(new Uint8Array(32));
-    await navigator.credentials.get({
-      publicKey: {
-        challenge,
-        allowCredentials: [{ type: 'public-key', id: b64ToBuf(credentialIdB64), transports: ['internal'] }],
-        userVerification: 'required',
-        timeout: 60000,
-      },
+  async function writeGoalDoc(uid, goal) {
+    if (!fb || !uid) return;
+    const norm = normalizeGoal(goal);
+    const ref = fb.doc(fb.db, 'users', uid, 'savingsGoals', norm.syncId);
+    const fields = {
+      title: norm.title,
+      targetAmount: norm.targetAmount,
+      currentAmount: norm.currentAmount,
+      accentKey: norm.accentKey,
+      updatedAt: fb.serverTimestamp(),
+    };
+    if (norm.targetDate !== null) fields.targetDate = norm.targetDate;
+    if (norm.deletedAt !== null) fields.deletedAt = norm.deletedAt;
+
+    if (cache.remoteGoalIds.has(norm.syncId)) {
+      try {
+        await fb.updateDoc(ref, fields);
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
+    }
+    cache.remoteGoalIds.add(norm.syncId);
+    await fb.setDoc(ref, {
+      ...fields,
+      syncId: norm.syncId,
+      userId: uid,
+      createdAt: fb.serverTimestamp(),
     });
-    return true;
+  }
+
+  async function writeBudgetDoc(uid, category, limit) {
+    if (!fb || !uid) return;
+    const cat = sanitizeId(String(category || '').toUpperCase()).slice(0, 40);
+    const ref = fb.doc(fb.db, 'users', uid, 'categoryBudgets', cat);
+    const cleanLimit = Number(limit) || 0;
+    if (cleanLimit <= 0) {
+      cache.remoteBudgetIds.delete(cat);
+      await fb.deleteDoc(ref).catch(() => {});
+      return;
+    }
+    const val = clampNum(cleanLimit, 0, 100000000, 0);
+    if (cache.remoteBudgetIds.has(cat)) {
+      try {
+        await fb.updateDoc(ref, { monthlyLimit: val, updatedAt: fb.serverTimestamp() });
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
+    }
+    cache.remoteBudgetIds.add(cat);
+    await fb.setDoc(ref, {
+      userId: uid,
+      category: cat,
+      monthlyLimit: val,
+      createdAt: fb.serverTimestamp(),
+      updatedAt: fb.serverTimestamp(),
+    });
+  }
+
+  async function writeMonthlyGoalDoc(uid, monthKey, goalText) {
+    if (!fb || !uid || !/^\d{4}-\d{2}$/.test(monthKey)) return;
+    const ref = fb.doc(fb.db, 'users', uid, 'monthlyGoals', monthKey);
+    const clean = String(goalText || '').trim().slice(0, 300);
+    if (!clean) {
+      cache.remoteMonthlyGoalIds.delete(monthKey);
+      await fb.deleteDoc(ref).catch(() => {});
+      return;
+    }
+    if (cache.remoteMonthlyGoalIds.has(monthKey)) {
+      try {
+        await fb.updateDoc(ref, { goalText: clean, updatedAt: fb.serverTimestamp() });
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
+    }
+    cache.remoteMonthlyGoalIds.add(monthKey);
+    await fb.setDoc(ref, {
+      userId: uid,
+      monthKey,
+      goalText: clean,
+      createdAt: fb.serverTimestamp(),
+      updatedAt: fb.serverTimestamp(),
+    });
+  }
+
+  async function writePreferencesDoc(uid, prefs) {
+    if (!fb || !uid) return;
+    const norm = normalizePrefs(prefs);
+    const ref = fb.doc(fb.db, 'users', uid, 'settings', 'preferences');
+    const mode = norm.themeMode.toUpperCase();
+    const fields = {
+      monthlyBudget: norm.monthlyBudget,
+      currency: norm.currency,
+      themeMode: ['SYSTEM', 'LIGHT', 'DARK'].includes(mode) ? mode : 'DARK',
+      accentPalette: norm.accentPalette.toUpperCase().slice(0, 30) || 'EMERALD',
+      customAccentHex: String(norm.customAccentHex || DEFAULT_PREFS.customAccentHex).slice(0, 16),
+      heroCardStyle: norm.heroCardStyle.toUpperCase().slice(0, 30) || 'EMERALD',
+      customHeroHex: String(norm.customHeroHex || DEFAULT_PREFS.customHeroHex).slice(0, 16),
+      liquidGlassEnabled: norm.liquidGlassEnabled,
+      glassIntensity: norm.glassIntensity,
+      effectsEnabled: norm.effectsEnabled,
+      soundsEnabled: norm.soundsEnabled,
+      updatedAt: fb.serverTimestamp(),
+    };
+    if (cache.remoteSettingIds.has('preferences')) {
+      try {
+        await fb.updateDoc(ref, fields);
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
+    }
+    cache.remoteSettingIds.add('preferences');
+    await fb.setDoc(ref, {
+      ...fields,
+      userId: uid,
+      createdAt: fb.serverTimestamp(),
+    });
+  }
+
+  async function writeProfileDoc(uid, displayName) {
+    if (!fb || !uid) return;
+    const cleanName = String(displayName || 'Smart Money').trim().slice(0, 120) || 'Smart Money';
+    const ref = fb.doc(fb.db, 'users', uid, 'settings', 'profile');
+    if (cache.remoteSettingIds.has('profile')) {
+      try {
+        await fb.updateDoc(ref, { displayName: cleanName, updatedAt: fb.serverTimestamp() });
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
+    }
+    cache.remoteSettingIds.add('profile');
+    await fb.setDoc(ref, {
+      userId: uid,
+      displayName: cleanName,
+      createdAt: fb.serverTimestamp(),
+      updatedAt: fb.serverTimestamp(),
+    });
+  }
+
+  async function writeAiConfigDoc(uid, apiKey) {
+    if (!fb || !uid) return;
+    const ref = fb.doc(fb.db, 'users', uid, 'settings', 'aiConfig');
+    const clean = String(apiKey || '').trim().slice(0, 256);
+    if (!clean) {
+      cache.remoteSettingIds.delete('aiConfig');
+      await fb.deleteDoc(ref).catch(() => {});
+      return;
+    }
+    if (cache.remoteSettingIds.has('aiConfig')) {
+      try {
+        await fb.updateDoc(ref, { apiKey: clean, updatedAt: fb.serverTimestamp() });
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
+    }
+    cache.remoteSettingIds.add('aiConfig');
+    await fb.setDoc(ref, {
+      userId: uid,
+      apiKey: clean,
+      createdAt: fb.serverTimestamp(),
+      updatedAt: fb.serverTimestamp(),
+    });
+  }
+
+  function attachListeners(user) {
+    detachListeners();
+    const uid = user.uid;
+    cache.profile = {
+      uid,
+      displayName: user.displayName || 'Smart Money',
+    };
+
+    const txRef = fb.collection(fb.db, 'users', uid, 'transactions');
+    unsubscribers.push(fb.onSnapshot(txRef, (snap) => {
+      const nextAll = [];
+      const ids = new Set();
+      snap.forEach((d) => {
+        ids.add(d.id);
+        const data = d.data({ serverTimestamps: 'estimate' });
+        nextAll.push(normalizeTx({ ...data, syncId: data.syncId || d.id, id: data.syncId || d.id }));
+      });
+      cache.remoteTxIds = ids;
+      cache.allTransactions = nextAll;
+      cache.transactions = nextAll.filter((t) => !t.deletedAt).sort((a, b) => b.timestamp - a.timestamp);
+      notify('data');
+    }, (err) => console.warn('Firestore tx listener:', err)));
+
+    const budgetRef = fb.collection(fb.db, 'users', uid, 'categoryBudgets');
+    unsubscribers.push(fb.onSnapshot(budgetRef, (snap) => {
+      const map = {};
+      const ids = new Set();
+      snap.forEach((d) => {
+        ids.add(d.id);
+        const data = d.data();
+        const lim = Number(data.monthlyLimit) || 0;
+        if (lim > 0) map[String(data.category || d.id).toUpperCase()] = lim;
+      });
+      cache.remoteBudgetIds = ids;
+      cache.budgets = map;
+      notify('data');
+    }, (err) => console.warn('Firestore budgets listener:', err)));
+
+    const rulesRef = fb.collection(fb.db, 'users', uid, 'recurringRules');
+    unsubscribers.push(fb.onSnapshot(rulesRef, (snap) => {
+      const all = [];
+      const ids = new Set();
+      snap.forEach((d) => {
+        ids.add(d.id);
+        const data = d.data({ serverTimestamps: 'estimate' });
+        all.push(normalizeRule({ ...data, syncId: data.syncId || d.id }));
+      });
+      cache.remoteRuleIds = ids;
+      cache.allRecurringRules = all;
+      cache.recurringRules = all.filter((r) => !r.deletedAt);
+      notify('data');
+    }, (err) => console.warn('Firestore rules listener:', err)));
+
+    const goalsRef = fb.collection(fb.db, 'users', uid, 'savingsGoals');
+    unsubscribers.push(fb.onSnapshot(goalsRef, (snap) => {
+      const all = [];
+      const ids = new Set();
+      snap.forEach((d) => {
+        ids.add(d.id);
+        const data = d.data({ serverTimestamps: 'estimate' });
+        all.push(normalizeGoal({ ...data, syncId: data.syncId || d.id }));
+      });
+      cache.remoteGoalIds = ids;
+      cache.allSavingsGoals = all;
+      cache.savingsGoals = all.filter((g) => !g.deletedAt);
+      notify('data');
+    }, (err) => console.warn('Firestore goals listener:', err)));
+
+    const monthlyRef = fb.collection(fb.db, 'users', uid, 'monthlyGoals');
+    unsubscribers.push(fb.onSnapshot(monthlyRef, (snap) => {
+      const map = {};
+      const ids = new Set();
+      snap.forEach((d) => {
+        ids.add(d.id);
+        const data = d.data();
+        const text = String(data.goalText || '').trim();
+        if (text) map[d.id] = text;
+      });
+      cache.remoteMonthlyGoalIds = ids;
+      cache.monthlyAiGoals = map;
+      notify('data');
+    }, (err) => console.warn('Firestore monthlyGoals listener:', err)));
+
+    const settingsRef = fb.collection(fb.db, 'users', uid, 'settings');
+    unsubscribers.push(fb.onSnapshot(settingsRef, (snap) => {
+      const ids = new Set();
+      let foundPrefs = false;
+      let foundProfile = false;
+      let foundAi = false;
+      snap.forEach((d) => {
+        ids.add(d.id);
+        const data = d.data({ serverTimestamps: 'estimate' });
+        if (d.id === 'preferences') {
+          foundPrefs = true;
+          cache.prefs = normalizePrefs(data);
+        } else if (d.id === 'profile') {
+          foundProfile = true;
+          cache.profile = { uid, displayName: String(data.displayName || user.displayName || 'Smart Money') };
+        } else if (d.id === 'aiConfig') {
+          foundAi = true;
+          cache.geminiKey = String(data.apiKey || '');
+        }
+      });
+      cache.remoteSettingIds = ids;
+      if (!foundAi) cache.geminiKey = '';
+      if (!foundProfile && user.displayName) {
+        writeProfileDoc(uid, user.displayName).catch(() => {});
+      }
+      if (!foundPrefs && !snap.metadata.fromCache) {
+        writePreferencesDoc(uid, cache.prefs).catch(() => {});
+      }
+      notify('data');
+    }, (err) => console.warn('Firestore settings listener:', err)));
+  }
+
+  async function init(onChange) {
+    onChangeCb = onChange;
+    if (!fb) {
+      fb = await import('./firebase-client.js');
+    }
+    return new Promise((resolve) => {
+      let resolvedFirst = false;
+      fb.onAuthStateChanged(fb.auth, (user) => {
+        currentUser = user || null;
+        if (currentUser) {
+          attachListeners(currentUser);
+        } else {
+          detachListeners();
+          resetCache();
+        }
+        notify('auth');
+        if (!resolvedFirst) {
+          resolvedFirst = true;
+          resolve(currentUser);
+        }
+      });
+    });
+  }
+
+  async function ensureFirebase() {
+    if (!fb) fb = await import('./firebase-client.js');
+    return fb;
+  }
+
+  async function registerWithNamePassword({ fullName, password, rememberMe }) {
+    const client = await ensureFirebase();
+    const cleanName = String(fullName || '').trim();
+    const persistence = rememberMe ? client.browserLocalPersistence : client.inMemoryPersistence;
+    await client.setPersistence(client.auth, persistence);
+    const email = nameToSyntheticEmail(cleanName);
+    const cred = await client.createUserWithEmailAndPassword(client.auth, email, password);
+    await client.updateProfile(cred.user, { displayName: cleanName });
+    currentUser = cred.user;
+    cache.profile = { uid: cred.user.uid, displayName: cleanName };
+    cache.prefs = { ...DEFAULT_PREFS };
+    await Promise.all([
+      writeProfileDoc(cred.user.uid, cleanName),
+      writePreferencesDoc(cred.user.uid, cache.prefs),
+    ]);
+    return cache.profile;
+  }
+
+  async function loginWithNamePassword({ fullName, password, rememberMe }) {
+    const client = await ensureFirebase();
+    const cleanName = String(fullName || '').trim();
+    const persistence = rememberMe ? client.browserLocalPersistence : client.inMemoryPersistence;
+    await client.setPersistence(client.auth, persistence);
+    const email = nameToSyntheticEmail(cleanName);
+    const cred = await client.signInWithEmailAndPassword(client.auth, email, password);
+    currentUser = cred.user;
+    if (!cred.user.displayName && cleanName) {
+      await client.updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+    }
+    return { uid: cred.user.uid, displayName: cred.user.displayName || cleanName };
+  }
+
+  async function loginWithGoogle({ rememberMe }) {
+    const client = await ensureFirebase();
+    const persistence = rememberMe ? client.browserLocalPersistence : client.inMemoryPersistence;
+    await client.setPersistence(client.auth, persistence);
+    const provider = new client.GoogleAuthProvider();
+    const cred = await client.signInWithPopup(client.auth, provider);
+    currentUser = cred.user;
+    const name = cred.user.displayName || 'Utilizator Smart Money';
+    await writeProfileDoc(cred.user.uid, name).catch(() => {});
+    return { uid: cred.user.uid, displayName: name };
+  }
+
+  async function signOutUser() {
+    detachListeners();
+    resetCache();
+    currentUser = null;
+    if (fb) await fb.signOut(fb.auth);
+    notify('auth');
   }
 
   function fingerprint(title, amount, timestamp) {
@@ -262,20 +759,22 @@ window.SmartStorage = (() => {
 
   function processDueRecurringRules() {
     const now = Date.now();
-    const rules = readJson(KEYS.recurring, []);
-    const txs = readJson(KEYS.tx, []).map(normalizeTx);
-    let txChanged = false;
-    let rulesChanged = false;
+    const uid = currentUser?.uid;
+    const rules = cache.allRecurringRules.map(normalizeRule);
+    const txs = cache.allTransactions.map(normalizeTx);
+    const newTxs = [];
+    const dirtyRules = [];
     const reminders = [];
 
     for (const rule of rules) {
       if (rule.deletedAt || !rule.active) continue;
       let nextDue = Number(rule.nextDueAt) || now;
+      let changed = false;
       while (nextDue <= now) {
         if (rule.autoCreate !== false) {
-          const recSyncId = `rec-${rule.syncId}-${nextDue}`;
+          const recSyncId = sanitizeId(`rec-${rule.syncId}-${nextDue}`);
           if (!txs.some((t) => t.syncId === recSyncId)) {
-            txs.unshift(normalizeTx({
+            const generated = normalizeTx({
               syncId: recSyncId,
               title: rule.title,
               amount: rule.amount,
@@ -288,87 +787,216 @@ window.SmartStorage = (() => {
               recurringRuleId: rule.syncId,
               wallet: 'MAIN',
               updatedAt: now,
-            }));
-            txChanged = true;
+            });
+            txs.unshift(generated);
+            newTxs.push(generated);
           }
         }
         nextDue = advanceDue(nextDue, rule.frequency || 'MONTHLY', rule.dayOfMonth || 1);
         rule.nextDueAt = nextDue;
         rule.updatedAt = now;
-        rulesChanged = true;
+        changed = true;
       }
+      if (changed) dirtyRules.push(rule);
       const remindDays = Number(rule.remindDaysBefore ?? 2);
       const windowMs = Math.max(0, remindDays) * 86400000;
       if (remindDays > 0 && nextDue - now >= 0 && nextDue - now <= windowMs) {
         reminders.push({ ...rule });
       }
     }
-    if (txChanged) writeJson(KEYS.tx, txs);
-    if (rulesChanged) writeJson(KEYS.recurring, rules);
-    return { transactions: txs.filter((t) => !t.deletedAt), rules: rules.filter((r) => !r.deletedAt), reminders };
+
+    if (uid) {
+      newTxs.forEach((t) => writeTxDoc(uid, t).catch((e) => console.warn('Recurring tx write:', e)));
+      dirtyRules.forEach((r) => writeRuleDoc(uid, r).catch((e) => console.warn('Recurring rule write:', e)));
+    }
+    cache.allTransactions = txs;
+    cache.transactions = txs.filter((t) => !t.deletedAt);
+    cache.allRecurringRules = rules;
+    cache.recurringRules = rules.filter((r) => !r.deletedAt);
+    return { transactions: cache.transactions, rules: cache.recurringRules, reminders };
+  }
+
+  function saveTransactions(nextList) {
+    const uid = currentUser?.uid;
+    const prevBySync = new Map(cache.transactions.map((t) => [t.syncId, t]));
+    const normalized = nextList.map(normalizeTx);
+    const nextBySync = new Map(normalized.map((t) => [t.syncId, t]));
+
+    if (uid) {
+      // Soft-delete removed items
+      for (const [syncId, prev] of prevBySync.entries()) {
+        if (!nextBySync.has(syncId)) {
+          const deleted = { ...prev, deletedAt: Date.now(), updatedAt: Date.now() };
+          writeTxDoc(uid, deleted).catch((e) => console.warn('Delete tx:', e));
+        }
+      }
+      // Upsert created or updated items
+      for (const item of normalized) {
+        const prev = prevBySync.get(item.syncId);
+        if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
+          writeTxDoc(uid, item).catch((e) => console.warn('Save tx:', e));
+        }
+      }
+    }
+    cache.transactions = normalized.filter((t) => !t.deletedAt);
+  }
+
+  function saveRecurringRules(nextList) {
+    const uid = currentUser?.uid;
+    const prevBySync = new Map(cache.recurringRules.map((r) => [r.syncId, r]));
+    const normalized = nextList.map(normalizeRule);
+    const nextBySync = new Map(normalized.map((r) => [r.syncId, r]));
+
+    if (uid) {
+      for (const [syncId, prev] of prevBySync.entries()) {
+        if (!nextBySync.has(syncId)) {
+          writeRuleDoc(uid, { ...prev, deletedAt: Date.now(), updatedAt: Date.now() }).catch((e) => console.warn('Delete rule:', e));
+        }
+      }
+      for (const rule of normalized) {
+        const prev = prevBySync.get(rule.syncId);
+        if (!prev || JSON.stringify(prev) !== JSON.stringify(rule)) {
+          writeRuleDoc(uid, rule).catch((e) => console.warn('Save rule:', e));
+        }
+      }
+    }
+    cache.recurringRules = normalized.filter((r) => !r.deletedAt);
+  }
+
+  function saveSavingsGoals(nextList) {
+    const uid = currentUser?.uid;
+    const prevBySync = new Map(cache.savingsGoals.map((g) => [g.syncId, g]));
+    const normalized = nextList.map(normalizeGoal);
+    const nextBySync = new Map(normalized.map((g) => [g.syncId, g]));
+
+    if (uid) {
+      for (const [syncId, prev] of prevBySync.entries()) {
+        if (!nextBySync.has(syncId)) {
+          writeGoalDoc(uid, { ...prev, deletedAt: Date.now(), updatedAt: Date.now() }).catch((e) => console.warn('Delete goal:', e));
+        }
+      }
+      for (const goal of normalized) {
+        const prev = prevBySync.get(goal.syncId);
+        if (!prev || JSON.stringify(prev) !== JSON.stringify(goal)) {
+          writeGoalDoc(uid, goal).catch((e) => console.warn('Save goal:', e));
+        }
+      }
+    }
+    cache.savingsGoals = normalized.filter((g) => !g.deletedAt);
+  }
+
+  function saveBudgets(nextMap) {
+    const uid = currentUser?.uid;
+    const prev = { ...cache.budgets };
+    const clean = {};
+    Object.entries(nextMap || {}).forEach(([k, v]) => {
+      const lim = Number(v);
+      if (lim > 0) clean[String(k).toUpperCase()] = lim;
+    });
+    if (uid) {
+      const allKeys = new Set([...Object.keys(prev), ...Object.keys(clean)]);
+      allKeys.forEach((cat) => {
+        if (prev[cat] !== clean[cat]) {
+          writeBudgetDoc(uid, cat, clean[cat] || 0).catch((e) => console.warn('Save budget:', e));
+        }
+      });
+    }
+    cache.budgets = clean;
+  }
+
+  function saveMonthlyAiGoals(nextMap) {
+    const uid = currentUser?.uid;
+    const prev = { ...cache.monthlyAiGoals };
+    const clean = {};
+    Object.entries(nextMap || {}).forEach(([k, v]) => {
+      const text = String(v || '').trim().slice(0, 300);
+      if (/^\d{4}-\d{2}$/.test(k) && text) clean[k] = text;
+    });
+    if (uid) {
+      const allKeys = new Set([...Object.keys(prev), ...Object.keys(clean)]);
+      allKeys.forEach((mk) => {
+        if (prev[mk] !== clean[mk]) {
+          writeMonthlyGoalDoc(uid, mk, clean[mk] || '').catch((e) => console.warn('Save monthlyGoal:', e));
+        }
+      });
+    }
+    cache.monthlyAiGoals = clean;
+  }
+
+  function savePreferences(prefs) {
+    cache.prefs = normalizePrefs(prefs);
+    if (currentUser?.uid) {
+      writePreferencesDoc(currentUser.uid, cache.prefs).catch((e) => console.warn('Save prefs:', e));
+    }
+  }
+
+  function saveGeminiKey(key) {
+    cache.geminiKey = String(key || '').trim();
+    if (currentUser?.uid) {
+      writeAiConfigDoc(currentUser.uid, cache.geminiKey).catch((e) => console.warn('Save AI config:', e));
+    }
+  }
+
+  async function clearAllData() {
+    const uid = currentUser?.uid;
+    cache.transactions = [];
+    cache.allTransactions = [];
+    cache.budgets = {};
+    cache.recurringRules = [];
+    cache.allRecurringRules = [];
+    cache.savingsGoals = [];
+    cache.allSavingsGoals = [];
+    cache.monthlyAiGoals = {};
+    if (!uid || !fb) return;
+
+    const cols = ['transactions', 'categoryBudgets', 'recurringRules', 'savingsGoals', 'monthlyGoals'];
+    for (const colName of cols) {
+      const snap = await fb.getDocs(fb.collection(fb.db, 'users', uid, colName));
+      const docs = snap.docs;
+      for (let i = 0; i < docs.length; i += 400) {
+        const batch = fb.writeBatch(fb.db);
+        docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    }
+    cache.remoteTxIds.clear();
+    cache.remoteBudgetIds.clear();
+    cache.remoteRuleIds.clear();
+    cache.remoteGoalIds.clear();
+    cache.remoteMonthlyGoalIds.clear();
   }
 
   return {
     DEFAULT_PREFS,
+    init,
+    verifyAccessPin,
+    registerWithNamePassword,
+    loginWithNamePassword,
+    loginWithGoogle,
+    signOut: signOutUser,
+    isSignedIn: () => Boolean(currentUser),
     genId,
     fingerprint,
     parseCsvBankStatement,
     processDueRecurringRules,
-    getTransactions: () => readJson(KEYS.tx, []).map(normalizeTx).filter((t) => !t.deletedAt),
-    saveTransactions: (list) => writeJson(KEYS.tx, list.map(normalizeTx)),
-    getRecurringRules: () => readJson(KEYS.recurring, []).filter((r) => !r.deletedAt),
-    saveRecurringRules: (list) => writeJson(KEYS.recurring, list),
-    getSavingsGoals: () => readJson(KEYS.goals, []).filter((g) => !g.deletedAt),
-    saveSavingsGoals: (list) => writeJson(KEYS.goals, list),
-    getMonthlyAiGoals: () => readJson(KEYS.monthlyAiGoals, {}),
-    saveMonthlyAiGoals: (map) => writeJson(KEYS.monthlyAiGoals, map || {}),
-    getBudgets: () => readJson(KEYS.budgets, {}),
-    saveBudgets: (map) => writeJson(KEYS.budgets, map),
-    getPreferences: () => ({ ...DEFAULT_PREFS, ...readJson(KEYS.prefs, {}) }),
-    savePreferences: (prefs) => writeJson(KEYS.prefs, prefs),
-    getProfile: () => readJson(KEYS.profile, null),
-    saveProfile: (profile) => writeJson(KEYS.profile, profile),
-    getGeminiKey: () => localStorage.getItem(KEYS.geminiKey) || '',
-    saveGeminiKey: (key) => {
-      if (key && key.trim()) localStorage.setItem(KEYS.geminiKey, key.trim());
-      else localStorage.removeItem(KEYS.geminiKey);
-    },
-    async createProfile({ displayName, email, password, biometricEnabled, biometricPreference }) {
-      const { salt, hash } = await hashPassword(password);
-      let credentialId = null;
-      if (biometricEnabled) {
-        try {
-          credentialId = await registerBiometricPasskey(displayName, email);
-        } catch {
-          credentialId = null;
-          biometricEnabled = false;
-        }
-      }
-      const profile = {
-        displayName: displayName.trim(),
-        email: email.trim(),
-        passwordSalt: salt,
-        passwordHash: hash,
-        biometricEnabled,
-        biometricPreference: biometricPreference || 'any',
-        credentialId,
-        createdAt: Date.now(),
-      };
-      writeJson(KEYS.profile, profile);
-      return profile;
-    },
-    async verifyPassword(password) {
-      const profile = readJson(KEYS.profile, null);
-      if (!profile) return false;
-      const { hash } = await hashPassword(password, profile.passwordSalt);
-      return constantTimeEqual(hash, profile.passwordHash);
-    },
-    isBiometricSupported,
-    registerBiometricPasskey,
-    verifyBiometricPasskey,
+    getTransactions: () => [...cache.transactions],
+    saveTransactions,
+    getRecurringRules: () => [...cache.recurringRules],
+    saveRecurringRules,
+    getSavingsGoals: () => [...cache.savingsGoals],
+    saveSavingsGoals,
+    getMonthlyAiGoals: () => ({ ...cache.monthlyAiGoals }),
+    saveMonthlyAiGoals,
+    getBudgets: () => ({ ...cache.budgets }),
+    saveBudgets,
+    getPreferences: () => ({ ...cache.prefs }),
+    savePreferences,
+    getProfile: () => (cache.profile ? { ...cache.profile } : null),
+    getGeminiKey: () => cache.geminiKey || '',
+    saveGeminiKey,
     exportBackup() {
-      const prefs = { ...DEFAULT_PREFS, ...readJson(KEYS.prefs, {}) };
-      const txs = readJson(KEYS.tx, []).map(normalizeTx).filter((t) => !t.deletedAt).map((t) => ({
+      const prefs = { ...cache.prefs };
+      const txs = cache.transactions.map((t) => ({
         syncId: t.syncId,
         title: t.title,
         amount: t.amount,
@@ -387,10 +1015,10 @@ window.SmartStorage = (() => {
         schemaVersion: 2,
         exportedAt: new Date().toISOString(),
         transactions: txs,
-        budgets: readJson(KEYS.budgets, {}),
-        recurringRules: readJson(KEYS.recurring, []).filter((r) => !r.deletedAt),
-        savingsGoals: readJson(KEYS.goals, []).filter((g) => !g.deletedAt),
-        monthlyAiGoals: readJson(KEYS.monthlyAiGoals, {}),
+        budgets: { ...cache.budgets },
+        recurringRules: [...cache.recurringRules],
+        savingsGoals: [...cache.savingsGoals],
+        monthlyAiGoals: { ...cache.monthlyAiGoals },
         preferences: {
           ...prefs,
           themeMode: String(prefs.themeMode || 'dark').toUpperCase(),
@@ -401,7 +1029,7 @@ window.SmartStorage = (() => {
     },
     importBackup(jsonText, replaceExisting = false) {
       const data = JSON.parse(jsonText);
-      const existingTx = replaceExisting ? [] : readJson(KEYS.tx, []).map(normalizeTx);
+      const existingTx = replaceExisting ? [] : [...cache.transactions];
       const syncIds = new Set(existingTx.map((t) => t.syncId));
       const fps = new Set(existingTx.filter((t) => !t.deletedAt).map((t) => fingerprint(t.title, t.amount, t.timestamp)));
       let addedCount = 0;
@@ -419,66 +1047,53 @@ window.SmartStorage = (() => {
             addedCount += 1;
           }
         }
-        writeJson(KEYS.tx, merged);
+        saveTransactions(merged);
       }
 
       if (data.budgets && typeof data.budgets === 'object') {
-        const mergedBudgets = replaceExisting ? {} : readJson(KEYS.budgets, {});
+        const mergedBudgets = replaceExisting ? {} : { ...cache.budgets };
         Object.entries(data.budgets).forEach(([k, v]) => {
           const lim = Number(v);
           if (lim > 0) mergedBudgets[k.toUpperCase()] = lim;
         });
-        writeJson(KEYS.budgets, mergedBudgets);
+        saveBudgets(mergedBudgets);
       }
 
       if (Array.isArray(data.recurringRules)) {
-        const existingRules = replaceExisting ? [] : readJson(KEYS.recurring, []);
+        const existingRules = replaceExisting ? [] : [...cache.recurringRules];
         const map = new Map(existingRules.map((r) => [r.syncId, r]));
         data.recurringRules.filter((r) => !r.deletedAt).forEach((r) => {
-          const id = r.syncId || genId();
-          map.set(id, { ...r, syncId: id });
+          const norm = normalizeRule(r);
+          map.set(norm.syncId, norm);
         });
-        writeJson(KEYS.recurring, Array.from(map.values()));
+        saveRecurringRules(Array.from(map.values()));
       }
 
       if (Array.isArray(data.savingsGoals)) {
-        const existingGoals = replaceExisting ? [] : readJson(KEYS.goals, []);
+        const existingGoals = replaceExisting ? [] : [...cache.savingsGoals];
         const map = new Map(existingGoals.map((g) => [g.syncId, g]));
         data.savingsGoals.filter((g) => !g.deletedAt).forEach((g) => {
-          const id = g.syncId || genId();
-          map.set(id, { ...g, syncId: id });
+          const norm = normalizeGoal(g);
+          map.set(norm.syncId, norm);
         });
-        writeJson(KEYS.goals, Array.from(map.values()));
+        saveSavingsGoals(Array.from(map.values()));
       }
 
       if (data.monthlyAiGoals && typeof data.monthlyAiGoals === 'object') {
-        const mergedMonthlyGoals = replaceExisting ? {} : readJson(KEYS.monthlyAiGoals, {});
+        const mergedMonthlyGoals = replaceExisting ? {} : { ...cache.monthlyAiGoals };
         Object.entries(data.monthlyAiGoals).forEach(([k, v]) => {
           const text = String(v || '').trim().slice(0, 300);
           if (/^\d{4}-\d{2}$/.test(k) && text) mergedMonthlyGoals[k] = text;
         });
-        writeJson(KEYS.monthlyAiGoals, mergedMonthlyGoals);
+        saveMonthlyAiGoals(mergedMonthlyGoals);
       }
 
       if (data.preferences && typeof data.preferences === 'object') {
-        const p = data.preferences;
-        writeJson(KEYS.prefs, {
-          ...DEFAULT_PREFS,
-          ...p,
-          themeMode: String(p.themeMode || 'dark').toLowerCase(),
-          accentPalette: String(p.accentPalette || 'emerald').toLowerCase(),
-          heroCardStyle: String(p.heroCardStyle || 'emerald').toLowerCase(),
-        });
+        savePreferences(data.preferences);
       }
 
       return addedCount;
     },
-    clearAllData() {
-      localStorage.removeItem(KEYS.tx);
-      localStorage.removeItem(KEYS.budgets);
-      localStorage.removeItem(KEYS.recurring);
-      localStorage.removeItem(KEYS.goals);
-      localStorage.removeItem(KEYS.monthlyAiGoals);
-    },
+    clearAllData,
   };
 })();

@@ -30,8 +30,13 @@ window.SmartTheme = (() => {
 
   const HERO_STYLES = {
     emerald: { label: 'Emerald', start: '#042D20', mid: '#084C36', end: '#0F7354', accent: '#EAC26E', shimmer: '#6EF2BE' },
+    sapphire: { label: 'Safir', start: '#081A38', mid: '#123A78', end: '#1E5EB8', accent: '#91D5FF', shimmer: '#74B9FF' },
     obsidian: { label: 'Obsidian', start: '#0C1012', mid: '#1D2428', end: '#333E45', accent: '#C8D6DE', shimmer: '#EAF2F6' },
     gold: { label: 'Auriu', start: '#3B2806', mid: '#6E4B0D', end: '#AC7E22', accent: '#FFE5A6', shimmer: '#FFF0C7' },
+    ruby: { label: 'Rubin', start: '#3B0918', mid: '#701432', end: '#A8234D', accent: '#FFC1CE', shimmer: '#FF8AA8' },
+    violet: { label: 'Ametist', start: '#1B1038', mid: '#38206E', end: '#5C37AD', accent: '#DFC7FF', shimmer: '#B794FF' },
+    copper: { label: 'Cupru', start: '#3A1C0E', mid: '#6F361C', end: '#AA542E', accent: '#F5C9A8', shimmer: '#F8A97C' },
+    match: { label: 'Sync Accent', start: '#042D20', mid: '#084C36', end: '#0F7354', accent: '#EAC26E', shimmer: '#6EF2BE' },
   };
 
   const ICONS = {
@@ -54,6 +59,7 @@ window.SmartTheme = (() => {
     edit: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>',
     trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
     refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+    calendar: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
   };
 
   function esc(str) {
@@ -72,6 +78,47 @@ window.SmartTheme = (() => {
     };
   }
 
+  function rgbToHex(r, g, b) {
+    const c = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    return `#${c(r)}${c(g)}${c(b)}`;
+  }
+
+  function mixHex(hex, targetHex, ratio) {
+    const a = hexToRgb(hex);
+    const b = hexToRgb(targetHex);
+    return rgbToHex(lerp(a.r, b.r, ratio), lerp(a.g, b.g, ratio), lerp(a.b, b.b, ratio));
+  }
+
+  function buildMetallicHeroFromHex(baseHex, label = 'Personalizat') {
+    const clean = /^#[0-9A-Fa-f]{6}$/.test(baseHex || '') ? baseHex : '#0A5E42';
+    // Keep hero surface deep enough so white balance text stays crisp
+    const luma = (() => {
+      const { r, g, b } = hexToRgb(clean);
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    })();
+    const mid = luma > 0.45 ? mixHex(clean, '#09110E', 0.48) : mixHex(clean, '#09110E', 0.16);
+    const start = mixHex(mid, '#040807', 0.58);
+    const end = luma > 0.52 ? mixHex(clean, '#0D1713', 0.25) : mixHex(clean, '#FFFFFF', 0.14);
+    const accent = mixHex(clean, '#FFF3D1', 0.65);
+    const shimmer = mixHex(clean, '#FFFFFF', 0.55);
+    return { label, start, mid, end, accent, shimmer };
+  }
+
+  function resolveHeroStyle(prefs, primaryHex, goldHex) {
+    if (prefs.heroCardStyle === 'custom') {
+      return buildMetallicHeroFromHex(prefs.customHeroHex, 'Personalizat');
+    }
+    if (prefs.heroCardStyle === 'match') {
+      const presetMap = { emerald: 'emerald', sapphire: 'sapphire', obsidian: 'obsidian', gold: 'gold', ruby: 'ruby', copper: 'copper' };
+      if (prefs.accentPalette !== 'custom' && presetMap[prefs.accentPalette]) {
+        return HERO_STYLES[presetMap[prefs.accentPalette]];
+      }
+      const dynamic = buildMetallicHeroFromHex(primaryHex, 'Sync Accent');
+      return { ...dynamic, accent: goldHex || dynamic.accent };
+    }
+    return HERO_STYLES[prefs.heroCardStyle] || HERO_STYLES.emerald;
+  }
+
   function isLightColor(hex) {
     const { r, g, b } = hexToRgb(hex);
     const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
@@ -86,6 +133,7 @@ window.SmartTheme = (() => {
     const isDark = prefs.themeMode === 'system' ? prefersDark : prefs.themeMode !== 'light';
     root.dataset.theme = isDark ? 'dark' : 'light';
     root.dataset.glass = prefs.liquidGlassEnabled ? 'on' : 'off';
+    root.dataset.effects = prefs.effectsEnabled !== false ? 'on' : 'off';
 
     const metaTheme = document.getElementById('metaThemeColor');
     if (metaTheme) metaTheme.content = isDark ? '#090D0C' : '#F3F4F0';
@@ -97,7 +145,7 @@ window.SmartTheme = (() => {
     const { r, g, b } = hexToRgb(primary);
     const onPrimary = isLightColor(primary) ? '#0E1412' : '#FFFFFF';
     const gold = prefs.accentPalette === 'custom' ? '#EAC26E' : paletteObj.secondary;
-    const hero = HERO_STYLES[prefs.heroCardStyle] || HERO_STYLES.emerald;
+    const hero = resolveHeroStyle(prefs, primary, gold);
 
     const t = Math.max(0.2, Math.min(1, Number(prefs.glassIntensity) || 0.65));
     root.style.setProperty('--primary', primary);
@@ -153,6 +201,6 @@ window.SmartTheme = (() => {
 
   return {
     MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, ICONS,
-    esc, applyPreferences, formatAmount, formatShortDate, initials, firstName, getCategory,
+    esc, applyPreferences, buildMetallicHeroFromHex, resolveHeroStyle, formatAmount, formatShortDate, initials, firstName, getCategory,
   };
 })();

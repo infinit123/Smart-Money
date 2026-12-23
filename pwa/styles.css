@@ -45,9 +45,11 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --radius-card: 24px;
   --radius-hero: 30px;
+  color-scheme: dark;
 }
 
 html[data-theme="light"] {
+  color-scheme: light;
   --bg: #F3F4F0;
   --surface: #FFFFFF;
   --surface-low: #EBEEE9;
@@ -695,6 +697,8 @@ html[data-glass="off"] .glass-surface {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field label {
@@ -704,7 +708,10 @@ html[data-glass="off"] .glass-surface {
 }
 
 .input {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 48px;
   padding: 11px 14px;
   border-radius: 15px;
@@ -713,11 +720,77 @@ html[data-glass="off"] .glass-surface {
   color: var(--text);
   font-size: 15px;
   outline: none;
-  transition: border-color 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.input:focus { border-color: var(--primary); }
+.input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
 .input-lg { font-family: var(--font-display); font-size: 22px; font-weight: 700; }
+
+/* Integrated System Date Box (fixes iOS Safari centering & overflow) */
+.date-input-shell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 15px;
+  border: 1px solid var(--border);
+  background: rgba(var(--surface-rgb), 0.55);
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.date-input-shell:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.date-input-icon {
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.date-native-input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  padding: 0;
+  margin: 0;
+  outline: none;
+}
+
+.date-native-input::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+
+.date-native-input::-webkit-calendar-picker-indicator {
+  opacity: 0.72;
+  cursor: pointer;
+}
 
 .btn-primary {
   width: 100%;
@@ -990,12 +1063,13 @@ html[data-glass="off"] .glass-surface {
   max-width: 540px;
   max-height: 90dvh;
   overflow-y: auto;
+  overflow-x: hidden;
   border-radius: 28px 28px 0 0;
   padding: 16px 20px calc(var(--safe-bottom) + 22px);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  animation: slideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: slideUp 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sheet-handle {
@@ -1210,5 +1284,311 @@ html[data-glass="off"] .glass-surface {
   font-size: 19px;
   flex-shrink: 0;
 }
+
+/* Interactive Motion & Action Effects */
+.swatch-grid-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.fx-tap-target {
+  position: relative;
+  overflow: hidden;
+}
+
+html[data-effects="on"] .btn-primary,
+html[data-effects="on"] .btn-outline,
+html[data-effects="on"] .btn-danger,
+html[data-effects="on"] .chip,
+html[data-effects="on"] .seg-btn,
+html[data-effects="on"] .swatch-card,
+html[data-effects="on"] .capture-row,
+html[data-effects="on"] .voucher-entry-card,
+html[data-effects="on"] .icon-circle-btn,
+html[data-effects="on"] .dock-item,
+html[data-effects="on"] .dock-add-orb,
+html[data-effects="on"] .tx-row {
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+html[data-effects="on"] .btn-primary:active,
+html[data-effects="on"] .btn-outline:active,
+html[data-effects="on"] .btn-danger:active,
+html[data-effects="on"] .chip:active,
+html[data-effects="on"] .seg-btn:active,
+html[data-effects="on"] .swatch-card:active,
+html[data-effects="on"] .capture-row:active,
+html[data-effects="on"] .voucher-entry-card:active {
+  transform: scale(0.965);
+}
+
+html[data-effects="on"] .hero-card {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+}
+
+html[data-effects="on"] .hero-card:active {
+  transform: scale(0.988);
+}
+
+html[data-effects="on"] .hero-sheen-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, 0.14) 48%, transparent 72%);
+  transform: translateX(-115%);
+  animation: heroSweep 7.5s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+
+@keyframes heroSweep {
+  0%, 62% { transform: translateX(-115%); opacity: 0; }
+  75% { opacity: 1; }
+  100% { transform: translateX(125%); opacity: 0; }
+}
+
+.fx-ripple {
+  position: absolute;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.08) 60%, transparent 100%);
+  transform: scale(0);
+  pointer-events: none;
+  animation: fxRipple 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 3;
+}
+
+@keyframes fxRipple {
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+html[data-effects="on"] .fx-card-in {
+  animation: fxCardRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 42ms);
+}
+
+@keyframes fxCardRise {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+html[data-effects="on"] .fx-month-next {
+  animation: fxMonthNext 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-effects="on"] .fx-month-prev {
+  animation: fxMonthPrev 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fxMonthNext {
+  from { opacity: 0.45; transform: translateX(22px) scale(0.985); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes fxMonthPrev {
+  from { opacity: 0.45; transform: translateX(-22px) scale(0.985); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+html[data-effects="on"] .fx-balance-reveal {
+  animation: fxBalanceReveal 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fxBalanceReveal {
+  0% { filter: blur(8px); opacity: 0.4; transform: scale(0.97); }
+  100% { filter: blur(0); opacity: 1; transform: scale(1); }
+}
+
+html[data-effects="on"] .tx-row-new {
+  animation: fxTxHighlight 1.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fxTxHighlight {
+  0% {
+    background: var(--primary-soft);
+    transform: translateY(-6px) scale(0.98);
+    opacity: 0.35;
+  }
+  35% {
+    background: var(--primary-soft);
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+html[data-effects="on"] .fx-orb-pop {
+  animation: fxOrbPop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes fxOrbPop {
+  0% { transform: scale(0.82); }
+  60% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+.fx-particle-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 150;
+  overflow: hidden;
+}
+
+.fx-particle {
+  position: fixed;
+  border-radius: 999px;
+  pointer-events: none;
+  animation: fxParticleFly 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fxParticleFly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(0.6) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx, 0px), var(--dy, -70px)) scale(1.15) rotate(var(--rot, 120deg));
+  }
+}
+
+html[data-effects="on"] .toast {
+  animation: toastPopIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes toastPopIn {
+  from { opacity: 0; transform: translate(-50%, -14px) scale(0.92); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Security PIN Gate & Simplified Auth */
+.pin-dots-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 6px;
+}
+
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--border);
+  background: transparent;
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.16s ease, border-color 0.16s ease;
+}
+
+.pin-dot.filled {
+  background: var(--primary);
+  border-color: var(--primary);
+  transform: scale(1.18);
+  box-shadow: 0 0 10px var(--primary-soft);
+}
+
+.pin-shake {
+  animation: pinShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes pinShake {
+  10%, 90% { transform: translateX(-4px); }
+  20%, 80% { transform: translateX(6px); }
+  30%, 50%, 70% { transform: translateX(-8px); }
+  40%, 60% { transform: translateX(8px); }
+}
+
+.pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  max-width: 310px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.pin-key {
+  min-height: 54px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: rgba(var(--surface-rgb), 0.52);
+  color: var(--text);
+  font-family: 'Outfit', sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.16s ease;
+}
+
+.pin-key:active {
+  transform: scale(0.92);
+  background: var(--primary-soft);
+}
+
+.pin-key.muted-key {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pin-key.confirm-key {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: transparent;
+  font-size: 15px;
+}
+
+.pw-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pw-wrap .input {
+  padding-right: 48px;
+}
+
+.pw-toggle-btn {
+  position: absolute;
+  right: 2px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  margin: 2px 0;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+
 
 

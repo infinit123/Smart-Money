@@ -1,7 +1,7 @@
 {
   "name": "Smart Money",
   "short_name": "Smart Money",
-  "description": "Control financiar privat cu date locale, Liquid Glass, biometrie și consilier Gemini AI.",
+  "description": "Control financiar sincronizat în Firebase Cloud, Liquid Glass, protecție PIN și consilier Gemini AI.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

@@ -184,15 +184,49 @@ test("Recurring rules, savings goals, category budgets, and preferences enforce 
       currency: "RON",
       themeMode: "DARK",
       accentPalette: "EMERALD",
-      heroCardStyle: "EMERALD",
+      heroCardStyle: "CUSTOM",
+      customHeroHex: "#0A5E42",
       liquidGlassEnabled: true,
       glassIntensity: 0.65,
+      effectsEnabled: true,
+      soundsEnabled: false,
       createdAt: now,
       updatedAt: now,
     })
   );
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/settings/profile`).set({
+      userId: ALICE_UID,
+      displayName: "Vinti Marius",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/settings/aiConfig`).set({
+      userId: ALICE_UID,
+      apiKey: "test-gemini-key",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/monthlyGoals/2026-12`).set({
+      userId: ALICE_UID,
+      monthKey: "2026-12",
+      goalText: "Economisesc 1000 RON luna aceasta",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/monthlyGoals/2026-12`).update({
+      goalText: "Economisesc 1200 RON",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
 
-  // Reject wrong docId for preferences
+  // Reject wrong docId for settings and invalid monthKey format
   await assertFails(
     aliceDb.doc(`users/${ALICE_UID}/settings/other`).set({
       userId: ALICE_UID,
@@ -207,7 +241,19 @@ test("Recurring rules, savings goals, category budgets, and preferences enforce 
       updatedAt: now,
     })
   );
-  // Cross-user read denied
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/monthlyGoals/invalid-month`).set({
+      userId: ALICE_UID,
+      monthKey: "invalid-month",
+      goalText: "Test",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  // Cross-user read/write denied
   await assertFails(bobDb.doc(`users/${ALICE_UID}/savingsGoals/goal-1`).get());
   await assertFails(bobDb.doc(`users/${ALICE_UID}/settings/preferences`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/settings/profile`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/settings/aiConfig`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/monthlyGoals/2026-12`).get());
 });
