@@ -1,0 +1,6 @@
+{
+  "name": "Smart Money",
+  "description": "Aplicație inteligentă pentru urmărirea veniturilor, cheltuielilor și bugetului cu recomandări AI personalizate.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

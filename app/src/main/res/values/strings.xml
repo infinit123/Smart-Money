@@ -1,0 +1,190 @@
+<resources>
+    <string name="app_name">Smart Money</string>
+
+    <!-- Navigation -->
+    <string name="nav_dashboard">Acasă</string>
+    <string name="nav_transactions">Registru</string>
+    <string name="nav_stats">Analize</string>
+    <string name="nav_advisor">Gemini AI</string>
+
+    <!-- Common -->
+    <string name="action_add_transaction">Adaugă tranzacție</string>
+    <string name="action_save">Salvează</string>
+    <string name="action_cancel">Anulează</string>
+    <string name="action_delete">Șterge</string>
+    <string name="action_edit">Editează</string>
+    <string name="action_close">Închide</string>
+    <string name="action_settings">Setări</string>
+    <string name="action_reanalyze">Reanalizează</string>
+    <string name="action_retry">Încearcă din nou</string>
+    <string name="action_send">Trimite</string>
+    <string name="action_prev_month">Luna anterioară</string>
+    <string name="action_next_month">Luna următoare</string>
+    <string name="action_see_all">Tot istoricul</string>
+    <string name="action_clear_filters">Resetează</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_greeting">Bună ziua</string>
+    <string name="dashboard_subtitle">Control financiar privat • Date locale</string>
+    <string name="dashboard_available_balance">Sold disponibil</string>
+    <string name="dashboard_income">Venituri</string>
+    <string name="dashboard_expenses">Cheltuieli</string>
+    <string name="dashboard_savings_rate">Economisire</string>
+    <string name="dashboard_quick_expense">Cheltuială</string>
+    <string name="dashboard_quick_income">Venit</string>
+    <string name="dashboard_quick_budgets">Bugete</string>
+    <string name="dashboard_quick_ai">Întreabă AI</string>
+    <string name="dashboard_monthly_budget">Buget lunar</string>
+    <string name="dashboard_budget_of">din %1$s</string>
+    <string name="dashboard_budget_exceeded">Depășit cu %1$s</string>
+    <string name="dashboard_budget_remaining">%1$s disponibili</string>
+    <string name="dashboard_daily_allowance">≈ %1$s / zi</string>
+    <string name="dashboard_ai_card_title">Gemini AI • Puls financiar</string>
+    <string name="dashboard_ai_card_cta">Deschide analiza completă</string>
+    <string name="dashboard_top_categories">Top cheltuieli</string>
+    <string name="dashboard_recent_transactions">Activitate recentă</string>
+    <string name="dashboard_empty_title">Portofoliul tău e pregătit</string>
+    <string name="dashboard_empty_message">Înregistrează primul venit sau cheltuială. Datele rămân privat pe telefon, iar Gemini îți analizează bugetul live.</string>
+    <string name="dashboard_empty_cta">Adaugă prima tranzacție</string>
+
+    <!-- Transaction Types -->
+    <string name="type_expense">Cheltuială</string>
+    <string name="type_income">Venit</string>
+    <string name="type_all">Toate</string>
+
+    <!-- Transactions Screen -->
+    <string name="transactions_title">Registru tranzacții</string>
+    <string name="transactions_search_hint">Caută comerciant, categorie, notiță…</string>
+    <string name="transactions_empty_title">Nicio tranzacție găsită</string>
+    <string name="transactions_empty_message">Ajustează filtrele sau apasă butonul + pentru a adăuga o mișcare nouă.</string>
+    <string name="transactions_recurring_badge">Recurent</string>
+    <string name="transactions_delete_title">Ștergi tranzacția?</string>
+    <string name="transactions_delete_message">Tranzacția „%1$s” va fi eliminată definitiv din stocarea locală.</string>
+    <string name="transactions_net_balance">Net filtrat</string>
+
+    <!-- Add / Edit Sheet -->
+    <string name="sheet_add_title">Mișcare nouă</string>
+    <string name="sheet_edit_title">Editează tranzacția</string>
+    <string name="field_amount_label">Sumă</string>
+    <string name="field_title_label">Descriere</string>
+    <string name="field_title_placeholder">ex. Mega Image, Chirie, Salariu…</string>
+    <string name="field_category_label">Categorie</string>
+    <string name="field_date_label">Data</string>
+    <string name="field_note_label">Notiță (opțional)</string>
+    <string name="field_recurring_label">Tranzacție recurentă lunar</string>
+    <string name="date_today">Astăzi</string>
+    <string name="date_yesterday">Ieri</string>
+    <string name="date_pick">Alege data</string>
+    <string name="validation_amount_required">Introdu o sumă validă mai mare decât 0.</string>
+    <string name="validation_title_required">Introdu o descriere pentru tranzacție.</string>
+
+    <!-- Stats Screen -->
+    <string name="stats_title">Analize &amp; Bugete</string>
+    <string name="stats_category_breakdown">Distribuția cheltuielilor</string>
+    <string name="stats_income_vs_expense">Cashflow • Ultimele 6 luni</string>
+    <string name="stats_category_budgets">Limite pe categorii</string>
+    <string name="stats_no_expenses">Adaugă cheltuieli pentru a genera graficul.</string>
+    <string name="stats_set_budget">Setează limită</string>
+    <string name="stats_edit_budget_title">Buget lunar: %1$s</string>
+    <string name="stats_limit_label">Limită lunară (%1$s)</string>
+    <string name="stats_total_expenses">Total cheltuieli</string>
+    <string name="stats_tap_hint">Atinge pentru detalii</string>
+    <string name="stats_status_ok">În grafic</string>
+    <string name="stats_status_warning">Aproape</string>
+    <string name="stats_status_exceeded">Depășit</string>
+
+    <!-- AI Advisor Screen -->
+    <string name="ai_title">Consilier Gemini AI</string>
+    <string name="ai_subtitle">Analiză inteligentă live a finanțelor tale</string>
+    <string name="ai_live_badge">Gemini Live</string>
+    <string name="ai_health_score_title">Indice sănătate financiară</string>
+    <string name="ai_recommendations_title">Recomandări AI</string>
+    <string name="ai_chat_title">Conversație live</string>
+    <string name="ai_chat_placeholder">Întreabă orice despre banii tăi…</string>
+    <string name="ai_chat_empty_hint">Pune o întrebare despre buget, economii sau categoriile tale. Gemini vede datele tale locale pentru răspunsuri exacte.</string>
+    <string name="ai_prompt_top_spending">Unde cheltui cel mai mult?</string>
+    <string name="ai_prompt_save_15">Cum economisesc 15%?</string>
+    <string name="ai_prompt_budget_check">Evaluează bugetul meu</string>
+    <string name="ai_prompt_3month_plan">Plan economii 3 luni</string>
+
+    <!-- Settings Dialog -->
+    <string name="settings_title">Preferințe Smart Money</string>
+    <string name="settings_currency_label">Monedă implicită</string>
+    <string name="settings_monthly_budget_label">Buget lunar total</string>
+    <string name="settings_theme_label">Aspect interfață</string>
+    <string name="settings_theme_system">Sistem</string>
+    <string name="settings_theme_light">Luminos</string>
+    <string name="settings_theme_dark">Întunecat</string>
+    <string name="settings_storage_info">Datele tale financiare sunt stocate exclusiv local (Room / SQLite). Doar rezumatul necesar analizei este trimis securizat către Gemini prin Firebase App Check.</string>
+    <string name="settings_clear_data">Șterge toate datele locale</string>
+    <string name="settings_clear_confirm_title">Ștergi toate datele?</string>
+    <string name="settings_clear_confirm_message">Toate tranzacțiile și bugetele salvate local vor fi eliminate definitiv.</string>
+
+    <!-- Personalization Studio -->
+    <string name="personalization_title">Personalizare</string>
+    <string name="personalization_subtitle">Adaptează culorile și efectul vizual</string>
+    <string name="personalization_open_cta">Personalizare aspect</string>
+    <string name="personalization_open_desc">Culori, card principal și Liquid Glass</string>
+    <string name="personalization_preview_label">Previzualizare live</string>
+    <string name="personalization_theme_section">Mod vizual</string>
+    <string name="personalization_palette_section">Paletă &amp; Culoare de accent</string>
+    <string name="personalization_custom_accent">Accent liber</string>
+    <string name="personalization_custom_picker_title">Alege culoarea de accent</string>
+    <string name="personalization_hue_label">Nuanță</string>
+    <string name="personalization_saturation_label">Saturație</string>
+    <string name="personalization_lightness_label">Luminozitate</string>
+    <string name="personalization_hex_label">Cod Hex</string>
+    <string name="personalization_hero_style_section">Stil card principal</string>
+    <string name="personalization_glass_section">Liquid Glass</string>
+    <string name="personalization_glass_toggle">Efect Liquid Glass</string>
+    <string name="personalization_glass_toggle_desc">Reflexii translucide și fundal ambiental în toată aplicația</string>
+    <string name="personalization_glass_intensity">Intensitate sticlă</string>
+    <string name="personalization_glass_subtle">Subtil</string>
+    <string name="personalization_glass_balanced">Echilibrat</string>
+    <string name="personalization_glass_intense">Intens</string>
+    <string name="personalization_reset">Resetează la stilul implicit</string>
+    <string name="cd_back">Înapoi</string>
+    <string name="cd_personalization">Deschide personalizarea aspectului</string>
+
+    <!-- Local Auth, Profile Creator & Biometrics -->
+    <string name="auth_create_title">Creează profilul tău</string>
+    <string name="auth_create_subtitle">Toate datele rămân privat pe acest telefon, protejate local.</string>
+    <string name="auth_login_title">Bine ai revenit</string>
+    <string name="auth_login_subtitle">Deblochează Smart Money pentru a accesa finanțele tale.</string>
+    <string name="auth_name_label">Nume complet</string>
+    <string name="auth_name_placeholder">ex. Marius Popescu</string>
+    <string name="auth_email_label">Email</string>
+    <string name="auth_email_placeholder">ex. nume@email.com</string>
+    <string name="auth_password_label">Parolă sau PIN</string>
+    <string name="auth_confirm_password_label">Confirmă parola / PIN</string>
+    <string name="auth_biometric_toggle">Autentificare biometrică</string>
+    <string name="auth_biometric_pref_label">Metodă preferată</string>
+    <string name="auth_biometric_any">Ambele</string>
+    <string name="auth_biometric_fingerprint">Amprentă</string>
+    <string name="auth_biometric_face">Face ID</string>
+    <string name="auth_biometric_cta_any">Deblochează biometric</string>
+    <string name="auth_biometric_cta_fingerprint">Deblochează cu amprenta</string>
+    <string name="auth_biometric_cta_face">Deblochează cu Face ID</string>
+    <string name="auth_create_cta">Creează profilul</string>
+    <string name="auth_login_cta">Intră în cont</string>
+    <string name="auth_lock_app">Blochează aplicația</string>
+    <string name="auth_error_name">Introdu numele tău.</string>
+    <string name="auth_error_email">Introdu o adresă de email validă.</string>
+    <string name="auth_error_password_short">Parola / PIN trebuie să aibă cel puțin 4 caractere.</string>
+    <string name="auth_error_password_mismatch">Parolele nu coincid.</string>
+    <string name="auth_error_wrong_password">Parolă incorectă. Te rog să încerci din nou.</string>
+    <string name="auth_biometric_unavailable">Biometria nu este configurată pe acest dispozitiv. Poți folosi parola / PIN.</string>
+    <string name="auth_prompt_title">Deblocare Smart Money</string>
+    <string name="auth_prompt_subtitle_any">Folosește amprenta sau recunoașterea facială</string>
+    <string name="auth_prompt_subtitle_fingerprint">Atinge senzorul de amprentă pentru a continua</string>
+    <string name="auth_prompt_subtitle_face">Privește camera pentru deblocare facială</string>
+    <string name="auth_prompt_negative">Folosește parola</string>
+    <string name="settings_profile_section">Profil &amp; Securitate</string>
+    <string name="settings_edit_profile">Editează profilul</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_empty_wallet">Ilustrație portofel pentru stare goală</string>
+    <string name="cd_ai_banner">Banner vizual consilier financiar</string>
+    <string name="cd_budget_edit">Editează bugetul lunar</string>
+    <string name="cd_toggle_balance">Ascunde sau afișează soldul</string>
+</resources>
