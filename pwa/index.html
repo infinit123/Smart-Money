@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ro" data-theme="dark" data-glass="on">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Smart Money</title>
+
+  <!-- Native iOS & Android PWA Meta -->
+  <meta name="application-name" content="Smart Money" />
+  <meta name="description" content="Control financiar privat cu date locale, Liquid Glass, biometrie și consilier Gemini AI." />
+  <meta name="theme-color" content="#090D0C" id="metaThemeColor" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Smart Money" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Ambient Liquid Glass background strictly behind UI content -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Auth / Profile Creator / Lock Screen -->
+  <section id="authView" class="screen-root auth-screen hidden" aria-label="Autentificare Smart Money"></section>
+
+  <!-- Main Native App Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <main id="mainContent" class="main-content" role="main">
+      <section id="tab-dashboard" class="tab-panel active"></section>
+      <section id="tab-transactions" class="tab-panel"></section>
+      <section id="tab-stats" class="tab-panel"></section>
+      <section id="tab-advisor" class="tab-panel"></section>
+      <section id="screen-personalization" class="tab-panel overlay-screen"></section>
+    </main>
+
+    <!-- Floating Liquid Glass Capsule Bottom Dock -->
+    <nav id="bottomDock" class="bottom-dock glass-surface" aria-label="Navigație principală">
+      <button type="button" class="dock-item active" data-tab="dashboard" aria-label="Acasă">
+        <span class="dock-icon" data-icon="home"></span>
+        <span class="dock-label">Acasă</span>
+      </button>
+      <button type="button" class="dock-item" data-tab="transactions" aria-label="Registru">
+        <span class="dock-icon" data-icon="receipt"></span>
+        <span class="dock-label">Registru</span>
+      </button>
+      <button type="button" class="dock-add-orb" id="dockAddBtn" aria-label="Adaugă tranzacție">
+        <span data-icon="plus"></span>
+      </button>
+      <button type="button" class="dock-item" data-tab="stats" aria-label="Analize">
+        <span class="dock-icon" data-icon="chart"></span>
+        <span class="dock-label">Analize</span>
+      </button>
+      <button type="button" class="dock-item" data-tab="advisor" aria-label="Gemini AI">
+        <span class="dock-icon" data-icon="sparkle"></span>
+        <span class="dock-label">Gemini AI</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Reusable Bottom Sheet / Modal Container -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modalSheet" class="modal-sheet glass-surface"></div>
+  </div>
+
+  <!-- Toast feedback -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- iOS Install Banner (hidden once installed in standalone mode) -->
+  <div id="installBanner" class="install-banner glass-surface hidden">
+    <img src="./icons/apple-touch-icon.png" alt="Smart Money" class="install-icon" />
+    <div class="install-text">
+      <strong>Instalează Smart Money</strong>
+      <span id="installHint">Apasă Partajează → „Adaugă pe ecranul principal”</span>
+    </div>
+    <button type="button" id="installActionBtn" class="btn-pill-sm hidden">Instalează</button>
+    <button type="button" id="installCloseBtn" class="icon-btn-sm" aria-label="Închide">&times;</button>
+  </div>
+
+  <script src="./storage.js"></script>
+  <script src="./charts.js"></script>
+  <script src="./ai.js"></script>
+  <script src="./theme.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
