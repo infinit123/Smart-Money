@@ -164,7 +164,7 @@ private fun buildGlassConfig(enabled: Boolean, intensity: Float, darkTheme: Bool
             intensity = t,
             // Keeps financial numbers crisp and legible even at 100% glass intensity
             cardSurfaceAlpha = lerp(0.88f, 0.50f, t),
-            dockSurfaceAlpha = lerp(0.92f, 0.58f, t),
+            dockSurfaceAlpha = lerp(0.94f, 0.72f, t),
             sheenAlpha = lerp(0.06f, 0.22f, t),
             rimTopAlpha = lerp(0.18f, 0.48f, t),
             rimBottomAlpha = lerp(0.05f, 0.14f, t),
@@ -175,7 +175,7 @@ private fun buildGlassConfig(enabled: Boolean, intensity: Float, darkTheme: Bool
             enabled = true,
             intensity = t,
             cardSurfaceAlpha = lerp(0.92f, 0.62f, t),
-            dockSurfaceAlpha = lerp(0.95f, 0.68f, t),
+            dockSurfaceAlpha = lerp(0.96f, 0.78f, t),
             sheenAlpha = lerp(0.16f, 0.42f, t),
             rimTopAlpha = lerp(0.45f, 0.92f, t),
             rimBottomAlpha = lerp(0.12f, 0.28f, t),

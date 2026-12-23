@@ -307,9 +307,14 @@ class FinanceViewModel(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI analysis failed", e)
-            _aiState.value = AiUiState.Error(
-                e.localizedMessage ?: "Nu am putut conecta serviciul Gemini AI. Verifică conexiunea."
-            )
+            val raw = e.localizedMessage.orEmpty()
+            val friendly = when {
+                raw.contains("Default FirebaseApp is not initialized", ignoreCase = true) ->
+                    "Configurarea Firebase lipsește din acest APK (fișierul google-services.json nu a fost inclus la build)."
+                raw.isNotBlank() -> raw
+                else -> "Nu am putut conecta serviciul Gemini AI. Verifică conexiunea."
+            }
+            _aiState.value = AiUiState.Error(friendly)
         }
     }
 

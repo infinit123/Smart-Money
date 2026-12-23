@@ -96,7 +96,7 @@ fun AiAdvisorScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Editorial Luxury AI Hero Banner
