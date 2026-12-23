@@ -1,9 +1,12 @@
-/* Real Gemini AI advisor client (uses strictly the user's locally stored API key — never hardcoded, never mocked) */
+/* Real Gemini AI advisor & smart capture client (uses strictly the user's locally stored API key — never hardcoded, never mocked) */
 window.SmartAI = (() => {
   const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
   const MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
   const FALLBACK_STATUSES = new Set([404, 429, 503, 504]);
   const SYSTEM_INSTRUCTION = 'Ești Smart Money AI, un consilier financiar personal de elită în limba română. Răspunde clar, practic, concis și empatic, bazându-te exclusiv pe cifrele primite.';
+
+  const VALID_EXPENSE_CATS = ['FOOD', 'TRANSPORT', 'HOUSING', 'HEALTH', 'ENTERTAINMENT', 'SHOPPING', 'EDUCATION', 'OTHER_EXPENSE'];
+  const VALID_INCOME_CATS = ['SALARY', 'FREELANCE', 'INVESTMENT', 'GIFT', 'OTHER_INCOME'];
 
   function buildPrompt(snapshot, recentContext) {
     const cats = snapshot.topCategories.length
@@ -15,6 +18,7 @@ Cheltuieli: ${snapshot.expenses.toFixed(2)}
 Sold net: ${snapshot.balance.toFixed(2)}
 Buget lunar: ${snapshot.monthlyBudget.toFixed(2)}
 Rată economisire: ${snapshot.savingsRate}%
+${snapshot.monthlyGoal ? `OBIECTIVUL UTILIZATORULUI PENTRU ACEASTĂ LUNĂ: "${snapshot.monthlyGoal}" (evaluează progresul real față de acest obiectiv și oferă cel puțin o recomandare concretă pentru a-l atinge)` : ''}
 Top categorii:\n${cats}
 ${recentContext ? `Tranzacții recente:\n${recentContext}` : ''}
 
@@ -72,12 +76,12 @@ Returnează strict un obiect JSON valid cu câmpurile:
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
       contents,
       generationConfig: jsonMode
-        ? { responseMimeType: 'application/json', temperature: 0.4 }
+        ? { responseMimeType: 'application/json', temperature: 0.3 }
         : { temperature: 0.6 },
     };
 
     let lastError = null;
-    for (let i = 0; i < MODELS.length; i++) {
+    for (let i = 0; i < MODELS.length; i += 1) {
       const model = MODELS[i];
       const url = `${API_BASE}/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const res = await fetch(url, {
@@ -89,9 +93,7 @@ Returnează strict un obiect JSON valid cu câmpurile:
       if (!res.ok) {
         const errText = await res.text();
         lastError = new Error(formatApiError(res.status, errText));
-        if (FALLBACK_STATUSES.has(res.status) && i < MODELS.length - 1) {
-          continue;
-        }
+        if (FALLBACK_STATUSES.has(res.status) && i < MODELS.length - 1) continue;
         throw lastError;
       }
 
@@ -108,12 +110,38 @@ Returnează strict un obiect JSON valid cu câmpurile:
     throw lastError || new Error('Nu am putut contacta niciun model Gemini disponibil.');
   }
 
-  async function analyze(apiKey, snapshot, recentContext) {
+  function requireKey(apiKey) {
     if (!apiKey) {
       const err = new Error('MISSING_KEY');
       err.code = 'MISSING_KEY';
       throw err;
     }
+  }
+
+  function normalizeDraft(obj, source) {
+    const type = String(obj.type || 'EXPENSE').toUpperCase() === 'INCOME' ? 'INCOME' : 'EXPENSE';
+    const validCats = type === 'INCOME' ? VALID_INCOME_CATS : VALID_EXPENSE_CATS;
+    const catRaw = String(obj.category || '').toUpperCase();
+    const category = validCats.includes(catRaw) ? catRaw : (type === 'INCOME' ? 'OTHER_INCOME' : 'OTHER_EXPENSE');
+    const wallet = String(obj.wallet || 'MAIN').toUpperCase() === 'MEAL_VOUCHERS' ? 'MEAL_VOUCHERS' : 'MAIN';
+    const offsetDays = Math.max(-365, Math.min(30, Number(obj.dateOffsetDays) || 0));
+    return {
+      tempId: window.SmartStorage.genId(),
+      title: String(obj.title || 'Tranzacție').trim().slice(0, 120),
+      amount: Math.max(0.01, Number(obj.amount) || 0.01),
+      type,
+      category,
+      note: String(obj.note || '').trim().slice(0, 300),
+      timestamp: Date.now() + offsetDays * 86400000,
+      source,
+      wallet,
+      selected: true,
+      isDuplicate: false,
+    };
+  }
+
+  async function analyze(apiKey, snapshot, recentContext) {
+    requireKey(apiKey);
     const raw = await callGemini(apiKey, [{ role: 'user', parts: [{ text: buildPrompt(snapshot, recentContext) }] }], true);
     const parsed = parseJsonResponse(raw);
     return {
@@ -125,12 +153,9 @@ Returnează strict un obiect JSON valid cu câmpurile:
   }
 
   async function ask(apiKey, question, history, snapshot, recentContext) {
-    if (!apiKey) {
-      const err = new Error('MISSING_KEY');
-      err.code = 'MISSING_KEY';
-      throw err;
-    }
-    const context = `Context financiar (${snapshot.monthLabel}): venituri ${snapshot.income.toFixed(2)} ${snapshot.currency}, cheltuieli ${snapshot.expenses.toFixed(2)} ${snapshot.currency}, sold ${snapshot.balance.toFixed(2)} ${snapshot.currency}, buget ${snapshot.monthlyBudget.toFixed(2)} ${snapshot.currency}.\n${recentContext}`;
+    requireKey(apiKey);
+    const goalLine = snapshot.monthlyGoal ? `\nObiectivul utilizatorului pentru ${snapshot.monthLabel}: "${snapshot.monthlyGoal}". Adaptează răspunsul pentru a-l ajuta să îl atingă.` : '';
+    const context = `Context financiar (${snapshot.monthLabel}): venituri ${snapshot.income.toFixed(2)} ${snapshot.currency}, cheltuieli ${snapshot.expenses.toFixed(2)} ${snapshot.currency}, sold ${snapshot.balance.toFixed(2)} ${snapshot.currency}, buget ${snapshot.monthlyBudget.toFixed(2)} ${snapshot.currency}.${goalLine}\n${recentContext}`;
     const contents = [
       { role: 'user', parts: [{ text: context }] },
       { role: 'model', parts: [{ text: 'Am înțeles datele tale financiare. Cu ce te pot ajuta?' }] },
@@ -143,5 +168,51 @@ Returnează strict un obiect JSON valid cu câmpurile:
     return callGemini(apiKey, contents, false);
   }
 
-  return { analyze, ask };
+  async function extractReceipt(apiKey, base64Data, mimeType, currency) {
+    requireKey(apiKey);
+    const prompt = `Extrage datele din acest bon fiscal/factură (monedă implicită: ${currency}).
+Dacă bonul menționează explicit plata cu bonuri/tichete/card de masă, setează "wallet": "MEAL_VOUCHERS", altfel "MAIN".
+Returnează strict JSON:
+{ "title": "nume comerciant", "amount": număr pozitiv, "type": "EXPENSE", "category": "${VALID_EXPENSE_CATS.join('"|"')}", "wallet": "MAIN"|"MEAL_VOUCHERS", "dateOffsetDays": 0, "note": "scurtă notiță" }`;
+    const raw = await callGemini(apiKey, [{
+      role: 'user',
+      parts: [
+        { inline_data: { mime_type: mimeType || 'image/jpeg', data: base64Data } },
+        { text: prompt },
+      ],
+    }], true);
+    return normalizeDraft(parseJsonResponse(raw), 'RECEIPT');
+  }
+
+  async function parseNaturalLanguage(apiKey, text, currency) {
+    requireKey(apiKey);
+    const prompt = `Interpretează următoarea notă financiară în română (monedă: ${currency}): "${text}".
+Dacă menționează bonuri de masă, tichete de masă sau card de masă, setează "wallet": "MEAL_VOUCHERS", altfel "MAIN".
+Returnează strict JSON:
+{ "title": "descriere scurtă", "amount": număr pozitiv, "type": "EXPENSE"|"INCOME", "category": "FOOD|TRANSPORT|HOUSING|HEALTH|ENTERTAINMENT|SHOPPING|EDUCATION|OTHER_EXPENSE|SALARY|FREELANCE|INVESTMENT|GIFT|OTHER_INCOME", "wallet": "MAIN"|"MEAL_VOUCHERS", "dateOffsetDays": 0, "note": "" }`;
+    const raw = await callGemini(apiKey, [{ role: 'user', parts: [{ text: prompt }] }], true);
+    return normalizeDraft(parseJsonResponse(raw), 'VOICE');
+  }
+
+  async function categorizeBatch(apiKey, items) {
+    if (!apiKey || !items.length) return items;
+    const sample = items.slice(0, 60).map((it, i) => `${i}|${it.type}|${it.amount}|${it.title}`).join('\n');
+    const prompt = `Clasifică fiecare tranzacție bancară de mai jos în categoria potrivită. Returnează JSON: {"items":[{"index":0,"category":"FOOD"}]}
+${sample}`;
+    const raw = await callGemini(apiKey, [{ role: 'user', parts: [{ text: prompt }] }], true);
+    const parsed = parseJsonResponse(raw);
+    const overrides = new Map();
+    if (Array.isArray(parsed.items)) {
+      parsed.items.forEach((row) => {
+        if (typeof row.index === 'number' && row.category) overrides.set(row.index, String(row.category).toUpperCase());
+      });
+    }
+    return items.map((item, idx) => {
+      const cat = overrides.get(idx);
+      const allowed = item.type === 'INCOME' ? VALID_INCOME_CATS : VALID_EXPENSE_CATS;
+      return cat && allowed.includes(cat) ? { ...item, category: cat } : item;
+    });
+  }
+
+  return { analyze, ask, extractReceipt, parseNaturalLanguage, categorizeBatch };
 })();

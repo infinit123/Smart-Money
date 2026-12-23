@@ -13,6 +13,41 @@ data class TransactionEntity(
     val note: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val isRecurring: Boolean = false,
+    val syncId: String = java.util.UUID.randomUUID().toString(),
+    val source: String = "MANUAL",
+    val recurringRuleId: String? = null,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+    val wallet: String = "MAIN",
+)
+
+@Entity(tableName = "recurring_rules")
+data class RecurringRuleEntity(
+    @PrimaryKey val syncId: String,
+    val title: String,
+    val amount: Double,
+    val type: String,
+    val category: String,
+    val frequency: String = "MONTHLY",
+    val dayOfMonth: Int = 1,
+    val nextDueAt: Long,
+    val autoCreate: Boolean = true,
+    val remindDaysBefore: Int = 2,
+    val active: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)
+
+@Entity(tableName = "savings_goals")
+data class SavingsGoalEntity(
+    @PrimaryKey val syncId: String,
+    val title: String,
+    val targetAmount: Double,
+    val currentAmount: Double = 0.0,
+    val targetDate: Long? = null,
+    val accentKey: String = "EMERALD",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
 )
 
 @Entity(tableName = "category_budgets")

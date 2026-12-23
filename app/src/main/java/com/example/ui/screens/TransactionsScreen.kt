@@ -42,6 +42,7 @@ import com.example.model.FinanceTransaction
 import com.example.model.TransactionCategory
 import com.example.model.TransactionFilter
 import com.example.model.TransactionType
+import com.example.model.WalletType
 import com.example.ui.FinanceUiState
 import com.example.ui.components.GroupedTransactionLedger
 import com.example.ui.components.LuxuryCard
@@ -56,6 +57,7 @@ fun TransactionsScreen(
     onSearchQueryChange: (String) -> Unit,
     onFilterChange: (TransactionFilter) -> Unit,
     onCategoryFilterChange: (TransactionCategory?) -> Unit,
+    onWalletFilterChange: (WalletType?) -> Unit = {},
     onClearFilters: () -> Unit,
     onEditTransaction: (FinanceTransaction) -> Unit,
     modifier: Modifier = Modifier,
@@ -76,7 +78,8 @@ fun TransactionsScreen(
 
     val hasActiveFilters = state.searchQuery.isNotBlank() ||
         state.selectedFilter != TransactionFilter.ALL ||
-        state.selectedCategoryFilter != null
+        state.selectedCategoryFilter != null ||
+        state.selectedWalletFilter != null
 
     val cashflowTotal = (state.filteredIncome + state.filteredExpenses).coerceAtLeast(1.0)
     val incomeRatio = (state.filteredIncome / cashflowTotal).toFloat().coerceIn(0f, 1f)
@@ -142,6 +145,33 @@ fun TransactionsScreen(
                     .fillMaxWidth()
                     .testTag("transactions_search_input"),
             )
+        }
+
+        // Wallet Filter Chips (Main salary vs Meal Vouchers)
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = state.selectedWalletFilter == null,
+                    onClick = { onWalletFilterChange(null) },
+                    label = { Text("Toate") },
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.testTag("wallet_filter_all"),
+                )
+                FilterChip(
+                    selected = state.selectedWalletFilter == WalletType.MAIN,
+                    onClick = { onWalletFilterChange(WalletType.MAIN) },
+                    label = { Text("Principal") },
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.testTag("wallet_filter_main"),
+                )
+                FilterChip(
+                    selected = state.selectedWalletFilter == WalletType.MEAL_VOUCHERS,
+                    onClick = { onWalletFilterChange(WalletType.MEAL_VOUCHERS) },
+                    label = { Text("Bonuri") },
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.testTag("wallet_filter_vouchers"),
+                )
+            }
         }
 
         // Type Filter Chips

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_add"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_quick_add"
+        android:shortcutLongLabel="@string/shortcut_quick_add">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.banismart.kvnqtx"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="smart_action" android:value="quick_add" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan_receipt"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_scan_receipt"
+        android:shortcutLongLabel="@string/shortcut_scan_receipt">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.banismart.kvnqtx"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="smart_action" android:value="scan_receipt" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="meal_vouchers"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_meal_vouchers"
+        android:shortcutLongLabel="@string/shortcut_meal_vouchers">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.banismart.kvnqtx"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="smart_action" android:value="meal_vouchers" />
+        </intent>
+    </shortcut>
+</shortcuts>

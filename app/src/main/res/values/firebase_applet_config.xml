@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-smartmon-c90d7773-4975-4889-b43f-60e673a03f6b</string>
     <string name="recaptcha_site_key" translatable="false">6LdARE8uAAAAAOH7k5TRBb57gYD9NSsFohYAi_gU</string>
 </resources>

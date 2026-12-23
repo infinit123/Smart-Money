@@ -44,7 +44,13 @@
       <section id="tab-stats" class="tab-panel"></section>
       <section id="tab-advisor" class="tab-panel"></section>
       <section id="screen-personalization" class="tab-panel overlay-screen"></section>
+      <section id="screen-vouchers" class="tab-panel overlay-screen"></section>
     </main>
+
+    <!-- Hidden zero-permission file pickers -->
+    <input type="file" id="receiptFileInput" accept="image/*" class="hidden" />
+    <input type="file" id="csvFileInput" accept=".csv,text/csv,text/plain" class="hidden" />
+    <input type="file" id="backupFileInput" accept=".json,application/json,text/plain" class="hidden" />
 
     <!-- Floating Liquid Glass Capsule Bottom Dock -->
     <nav id="bottomDock" class="bottom-dock glass-surface" aria-label="Navigație principală">

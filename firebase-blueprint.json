@@ -1,0 +1,121 @@
+{
+  "entities": {
+    "Transaction": {
+      "title": "Transaction",
+      "description": "User financial transaction synced across Android and PWA. Clients must submit FieldValue.serverTimestamp() for createdAt and updatedAt.",
+      "type": "object",
+      "properties": {
+        "syncId": { "type": "string", "description": "Unique client UUID matching the document ID." },
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Merchant or transaction title (1-120 chars)." },
+        "amount": { "type": "number", "description": "Positive transaction amount." },
+        "type": { "type": "string", "enum": ["EXPENSE", "INCOME"] },
+        "category": { "type": "string", "description": "TransactionCategory enum name." },
+        "note": { "type": "string", "description": "Optional note (0-500 chars)." },
+        "timestamp": { "type": "number", "description": "Transaction occurrence epoch milliseconds." },
+        "source": { "type": "string", "enum": ["MANUAL", "RECEIPT", "CSV", "VOICE", "RECURRING"] },
+        "recurringRuleId": { "type": "string", "description": "Optional originating recurring rule syncId." },
+        "deletedAt": { "type": "number", "description": "Optional soft-delete epoch milliseconds." },
+        "wallet": { "type": "string", "enum": ["MAIN", "MEAL_VOUCHERS"], "description": "Wallet bucket keeping meal vouchers separate from salary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set once on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated on every write." }
+      },
+      "required": ["syncId", "userId", "title", "amount", "type", "category", "timestamp", "source", "createdAt", "updatedAt"]
+    },
+    "CategoryBudget": {
+      "title": "CategoryBudget",
+      "description": "Monthly spending cap per expense category. Clients must submit FieldValue.serverTimestamp() for createdAt and updatedAt.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "category": { "type": "string", "description": "TransactionCategory enum name matching the document ID." },
+        "monthlyLimit": { "type": "number", "description": "Non-negative monthly limit." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set once on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated on every write." }
+      },
+      "required": ["userId", "category", "monthlyLimit", "createdAt", "updatedAt"]
+    },
+    "RecurringRule": {
+      "title": "RecurringRule",
+      "description": "Automated recurring bill, subscription, or income rule.",
+      "type": "object",
+      "properties": {
+        "syncId": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["EXPENSE", "INCOME"] },
+        "category": { "type": "string" },
+        "frequency": { "type": "string", "enum": ["WEEKLY", "MONTHLY", "YEARLY"] },
+        "dayOfMonth": { "type": "integer" },
+        "nextDueAt": { "type": "number" },
+        "autoCreate": { "type": "boolean" },
+        "remindDaysBefore": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "deletedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["syncId", "userId", "title", "amount", "type", "category", "frequency", "dayOfMonth", "nextDueAt", "autoCreate", "remindDaysBefore", "active", "createdAt", "updatedAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Personal savings goal with target and progress.",
+      "type": "object",
+      "properties": {
+        "syncId": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "targetAmount": { "type": "number" },
+        "currentAmount": { "type": "number" },
+        "targetDate": { "type": "number" },
+        "accentKey": { "type": "string" },
+        "deletedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["syncId", "userId", "title", "targetAmount", "currentAmount", "accentKey", "createdAt", "updatedAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Synced visual and budget preferences (never stores passwords or API keys).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monthlyBudget": { "type": "number" },
+        "currency": { "type": "string" },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "accentPalette": { "type": "string" },
+        "customAccentHex": { "type": "string" },
+        "heroCardStyle": { "type": "string" },
+        "liquidGlassEnabled": { "type": "boolean" },
+        "glassIntensity": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "monthlyBudget", "currency", "themeMode", "accentPalette", "heroCardStyle", "liquidGlassEnabled", "glassIntensity", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/transactions/{syncId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Per-user synced financial transactions."
+    },
+    "/users/{userId}/categoryBudgets/{category}": {
+      "schema": { "$ref": "#/entities/CategoryBudget" },
+      "description": "Per-user monthly budgets by category."
+    },
+    "/users/{userId}/recurringRules/{syncId}": {
+      "schema": { "$ref": "#/entities/RecurringRule" },
+      "description": "Per-user recurring payment and income rules."
+    },
+    "/users/{userId}/savingsGoals/{syncId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Per-user savings goals."
+    },
+    "/users/{userId}/settings/{docId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Per-user synced preferences (docId = 'preferences')."
+    }
+  }
+}

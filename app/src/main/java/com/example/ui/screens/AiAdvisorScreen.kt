@@ -31,16 +31,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -77,10 +83,13 @@ import com.example.ui.theme.LocalFinanceColors
 @Composable
 fun AiAdvisorScreen(
     monthLabel: String,
+    currency: String,
+    monthlyGoal: String,
     aiState: AiUiState,
     chatMessages: List<AdvisorChatMessage>,
     isChatSending: Boolean,
     onRefreshAnalysis: () -> Unit,
+    onSaveMonthlyGoal: (String, Boolean) -> Unit,
     onAskQuestion: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -307,6 +316,17 @@ fun AiAdvisorScreen(
                     AiInsightCard(insight = insight)
                 }
             }
+        }
+
+        // Monthly AI Objective Card
+        item {
+            MonthlyAiGoalCard(
+                monthLabel = monthLabel,
+                currency = currency,
+                monthlyGoal = monthlyGoal,
+                isChatSending = isChatSending,
+                onSaveGoal = onSaveMonthlyGoal,
+            )
         }
 
         // Live Streaming Chat Section
@@ -566,3 +586,204 @@ private fun ChatBubble(message: AdvisorChatMessage) {
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonthlyAiGoalCard(
+    monthLabel: String,
+    currency: String,
+    monthlyGoal: String,
+    isChatSending: Boolean,
+    onSaveGoal: (String, Boolean) -> Unit,
+) {
+    val financeColors = LocalFinanceColors.current
+    var isEditing by remember(monthLabel, monthlyGoal) { mutableStateOf(false) }
+    var draftGoal by remember(monthLabel, monthlyGoal) { mutableStateOf(monthlyGoal) }
+
+    val presets = remember(currency) {
+        listOf(
+            "Economisesc 1.000 $currency",
+            "Rămân sub bugetul lunar",
+            "Reduc mâncarea în oraș cu 30%",
+            "Fără cumpărături impulsive",
+        )
+    }
+
+    LuxuryCard(
+        cornerRadius = 24.dp,
+        borderColor = financeColors.gold.copy(alpha = if (monthlyGoal.isNotBlank()) 0.52f else 0.28f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(financeColors.gold.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Flag,
+                        contentDescription = null,
+                        tint = financeColors.gold,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.ai_monthly_goal_title, monthLabel),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (monthlyGoal.isNotBlank() && !isEditing) {
+                        Text(
+                            text = stringResource(R.string.ai_monthly_goal_active_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = financeColors.gold,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                if (monthlyGoal.isNotBlank() && !isEditing) {
+                    IconButton(
+                        onClick = {
+                            draftGoal = monthlyGoal
+                            isEditing = true
+                        },
+                        modifier = Modifier.testTag("edit_monthly_goal_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = stringResource(R.string.action_edit),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { onSaveGoal("", false) },
+                        modifier = Modifier.testTag("clear_monthly_goal_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.action_delete),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (monthlyGoal.isBlank() && !isEditing) {
+                Text(
+                    text = stringResource(R.string.ai_monthly_goal_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presets.forEach { preset ->
+                        AssistChip(
+                            onClick = { onSaveGoal(preset, true) },
+                            enabled = !isChatSending,
+                            label = { Text(preset, style = MaterialTheme.typography.labelSmall) },
+                            shape = RoundedCornerShape(999.dp),
+                        )
+                    }
+                }
+                FilledTonalButton(
+                    onClick = {
+                        draftGoal = ""
+                        isEditing = true
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_monthly_goal_editor_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Flag,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.ai_monthly_goal_set_cta))
+                }
+            } else if (isEditing) {
+                OutlinedTextField(
+                    value = draftGoal,
+                    onValueChange = { if (it.length <= 300) draftGoal = it },
+                    placeholder = { Text(stringResource(R.string.ai_monthly_goal_placeholder)) },
+                    minLines = 2,
+                    maxLines = 3,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("monthly_goal_input"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { isEditing = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            onSaveGoal(draftGoal, false)
+                            isEditing = false
+                        },
+                        enabled = draftGoal.isNotBlank(),
+                        modifier = Modifier.testTag("save_monthly_goal_only_button"),
+                    ) {
+                        Text(stringResource(R.string.action_save))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Button(
+                        onClick = {
+                            onSaveGoal(draftGoal, true)
+                            isEditing = false
+                        },
+                        enabled = draftGoal.isNotBlank() && !isChatSending,
+                        modifier = Modifier.testTag("save_monthly_goal_plan_button"),
+                    ) {
+                        Text(stringResource(R.string.ai_monthly_goal_plan_cta))
+                    }
+                }
+            } else {
+                Text(
+                    text = "„$monthlyGoal”",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { onSaveGoal(monthlyGoal, true) },
+                        enabled = !isChatSending,
+                        modifier = Modifier.testTag("ask_ai_goal_plan_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = financeColors.gold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Fă-mi plan în chat")
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -1,0 +1,208 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidNumber(n, minVal, maxVal) {
+      return (n is int || n is float) && n >= minVal && n <= maxVal;
+    }
+
+    function isValidTxType(t) {
+      return t in ['EXPENSE', 'INCOME'];
+    }
+
+    function isValidSource(s) {
+      return s in ['MANUAL', 'RECEIPT', 'CSV', 'VOICE', 'RECURRING'];
+    }
+
+    function isValidFrequency(f) {
+      return f in ['WEEKLY', 'MONTHLY', 'YEARLY'];
+    }
+
+    function isValidThemeMode(m) {
+      return m in ['SYSTEM', 'LIGHT', 'DARK'];
+    }
+
+    function isValidTransaction(data, userId, docId) {
+      return data.syncId is string && data.syncId == docId && isValidId(data.syncId) &&
+        data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidNumber(data.amount, 0.01, 100000000) &&
+        isValidTxType(data.type) &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
+        data.timestamp is int && data.timestamp > 0 &&
+        isValidSource(data.source) &&
+        (!('recurringRuleId' in data) || (data.recurringRuleId is string && data.recurringRuleId.size() <= 128)) &&
+        (!('deletedAt' in data) || (data.deletedAt is int && data.deletedAt >= 0)) &&
+        (!('wallet' in data) || data.wallet in ['MAIN', 'MEAL_VOUCHERS']) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCategoryBudget(data, userId, categoryId) {
+      return data.userId is string && data.userId == userId &&
+        data.category is string && data.category == categoryId && data.category.size() >= 1 && data.category.size() <= 40 &&
+        isValidNumber(data.monthlyLimit, 0, 100000000) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRecurringRule(data, userId, docId) {
+      return data.syncId is string && data.syncId == docId && isValidId(data.syncId) &&
+        data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidNumber(data.amount, 0.01, 100000000) &&
+        isValidTxType(data.type) &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        isValidFrequency(data.frequency) &&
+        data.dayOfMonth is int && data.dayOfMonth >= 1 && data.dayOfMonth <= 31 &&
+        data.nextDueAt is int && data.nextDueAt > 0 &&
+        data.autoCreate is bool &&
+        data.remindDaysBefore is int && data.remindDaysBefore >= 0 && data.remindDaysBefore <= 30 &&
+        data.active is bool &&
+        (!('deletedAt' in data) || (data.deletedAt is int && data.deletedAt >= 0)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavingsGoal(data, userId, docId) {
+      return data.syncId is string && data.syncId == docId && isValidId(data.syncId) &&
+        data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidNumber(data.targetAmount, 0.01, 100000000) &&
+        isValidNumber(data.currentAmount, 0, 100000000) &&
+        (!('targetDate' in data) || (data.targetDate is int && data.targetDate >= 0)) &&
+        data.accentKey is string && data.accentKey.size() >= 1 && data.accentKey.size() <= 30 &&
+        (!('deletedAt' in data) || (data.deletedAt is int && data.deletedAt >= 0)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        isValidNumber(data.monthlyBudget, 0, 100000000) &&
+        data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 10 &&
+        isValidThemeMode(data.themeMode) &&
+        data.accentPalette is string && data.accentPalette.size() >= 1 && data.accentPalette.size() <= 30 &&
+        (!('customAccentHex' in data) || (data.customAccentHex is string && data.customAccentHex.size() <= 16)) &&
+        data.heroCardStyle is string && data.heroCardStyle.size() >= 1 && data.heroCardStyle.size() <= 30 &&
+        data.liquidGlassEnabled is bool &&
+        isValidNumber(data.glassIntensity, 0.2, 1.0) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/transactions/{syncId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(syncId);
+      allow create: if isOwner(userId) &&
+        isValidId(syncId) &&
+        incoming().keys().hasAll(['syncId', 'userId', 'title', 'amount', 'type', 'category', 'timestamp', 'source', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['syncId', 'userId', 'title', 'amount', 'type', 'category', 'note', 'timestamp', 'source', 'recurringRuleId', 'deletedAt', 'wallet', 'createdAt', 'updatedAt']) &&
+        isValidTransaction(incoming(), userId, syncId);
+      allow update: if isOwner(userId) &&
+        isValidId(syncId) &&
+        isValidTransaction(incoming(), userId, syncId) &&
+        incoming().userId == existing().userId &&
+        incoming().syncId == existing().syncId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amount', 'type', 'category', 'note', 'timestamp', 'source', 'recurringRuleId', 'deletedAt', 'wallet', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(syncId);
+    }
+
+    match /users/{userId}/categoryBudgets/{category} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(category);
+      allow create: if isOwner(userId) &&
+        isValidId(category) &&
+        incoming().keys().hasAll(['userId', 'category', 'monthlyLimit', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'category', 'monthlyLimit', 'createdAt', 'updatedAt']) &&
+        isValidCategoryBudget(incoming(), userId, category);
+      allow update: if isOwner(userId) &&
+        isValidId(category) &&
+        isValidCategoryBudget(incoming(), userId, category) &&
+        incoming().userId == existing().userId &&
+        incoming().category == existing().category &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['monthlyLimit', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(category);
+    }
+
+    match /users/{userId}/recurringRules/{syncId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(syncId);
+      allow create: if isOwner(userId) &&
+        isValidId(syncId) &&
+        incoming().keys().hasAll(['syncId', 'userId', 'title', 'amount', 'type', 'category', 'frequency', 'dayOfMonth', 'nextDueAt', 'autoCreate', 'remindDaysBefore', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['syncId', 'userId', 'title', 'amount', 'type', 'category', 'frequency', 'dayOfMonth', 'nextDueAt', 'autoCreate', 'remindDaysBefore', 'active', 'deletedAt', 'createdAt', 'updatedAt']) &&
+        isValidRecurringRule(incoming(), userId, syncId);
+      allow update: if isOwner(userId) &&
+        isValidId(syncId) &&
+        isValidRecurringRule(incoming(), userId, syncId) &&
+        incoming().userId == existing().userId &&
+        incoming().syncId == existing().syncId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amount', 'type', 'category', 'frequency', 'dayOfMonth', 'nextDueAt', 'autoCreate', 'remindDaysBefore', 'active', 'deletedAt', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(syncId);
+    }
+
+    match /users/{userId}/savingsGoals/{syncId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(syncId);
+      allow create: if isOwner(userId) &&
+        isValidId(syncId) &&
+        incoming().keys().hasAll(['syncId', 'userId', 'title', 'targetAmount', 'currentAmount', 'accentKey', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['syncId', 'userId', 'title', 'targetAmount', 'currentAmount', 'targetDate', 'accentKey', 'deletedAt', 'createdAt', 'updatedAt']) &&
+        isValidSavingsGoal(incoming(), userId, syncId);
+      allow update: if isOwner(userId) &&
+        isValidId(syncId) &&
+        isValidSavingsGoal(incoming(), userId, syncId) &&
+        incoming().userId == existing().userId &&
+        incoming().syncId == existing().syncId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetAmount', 'currentAmount', 'targetDate', 'accentKey', 'deletedAt', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(syncId);
+    }
+
+    match /users/{userId}/settings/{docId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && docId == 'preferences';
+      allow create: if isOwner(userId) &&
+        docId == 'preferences' &&
+        incoming().keys().hasAll(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'createdAt', 'updatedAt']) &&
+        isValidPreferences(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        docId == 'preferences' &&
+        isValidPreferences(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'updatedAt']);
+      allow delete: if isOwner(userId) && docId == 'preferences';
+    }
+  }
+}

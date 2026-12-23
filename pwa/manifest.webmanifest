@@ -26,15 +26,15 @@
   ],
   "shortcuts": [
     {
-      "name": "Adaugă cheltuială",
-      "short_name": "Cheltuială",
-      "url": "./index.html?action=add-expense",
+      "name": "Adăugare rapidă",
+      "short_name": "Rapid",
+      "url": "./index.html?action=quick-add",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Adaugă venit",
-      "short_name": "Venit",
-      "url": "./index.html?action=add-income",
+      "name": "Bonuri de masă",
+      "short_name": "Bonuri",
+      "url": "./index.html?action=vouchers",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     },
     {

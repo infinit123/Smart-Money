@@ -23,7 +23,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -31,6 +35,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -64,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.BiometricPreference
+import com.example.model.SyncStatus
 import com.example.model.ThemeMode
 import com.example.model.TransactionCategory
 import com.example.model.UserPreferences
@@ -71,6 +77,7 @@ import com.example.model.UserProfile
 import com.example.ui.theme.LocalFinanceColors
 import com.example.util.BiometricStatus
 import com.example.util.SecurityHelper
+import com.example.util.formatShortDate
 
 @Composable
 private fun dialogContainerColor(): Color {
@@ -182,6 +189,13 @@ fun EditCategoryBudgetDialog(
 fun SettingsDialog(
     preferences: UserPreferences,
     userProfile: UserProfile?,
+    googleEmail: String? = null,
+    syncStatus: SyncStatus = SyncStatus.LocalOnly,
+    onGoogleSignIn: () -> Unit = {},
+    onGoogleSignOut: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
     onDismiss: () -> Unit,
     onOpenPersonalization: () -> Unit,
     onUpdateBudget: (Double) -> Unit,
@@ -488,6 +502,125 @@ fun SettingsDialog(
                                 selected = preferences.themeMode == mode,
                                 onClick = { onUpdateThemeMode(mode) },
                                 label = { Text(mode.label) },
+                            )
+                        }
+                    }
+                }
+
+                // Cloud Sync & Unified Backup v2 section
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.sync_section_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                            alpha = if (financeColors.glass.enabled) 0.55f else 1f
+                        ),
+                        border = BorderStroke(0.8.dp, financeColors.hairlineBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                val syncIcon = when (syncStatus) {
+                                    is SyncStatus.Synced -> Icons.Rounded.CloudDone
+                                    is SyncStatus.Syncing -> Icons.Rounded.CloudSync
+                                    is SyncStatus.Error -> Icons.Rounded.CloudOff
+                                    is SyncStatus.LocalOnly -> Icons.Rounded.CloudOff
+                                }
+                                val syncTint = when (syncStatus) {
+                                    is SyncStatus.Synced -> financeColors.income
+                                    is SyncStatus.Syncing -> MaterialTheme.colorScheme.primary
+                                    is SyncStatus.Error -> MaterialTheme.colorScheme.error
+                                    is SyncStatus.LocalOnly -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Icon(syncIcon, contentDescription = null, tint = syncTint)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = googleEmail ?: stringResource(R.string.sync_local_only),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val subtitle = when (syncStatus) {
+                                        is SyncStatus.Synced -> "Sincronizat • ${formatShortDate(syncStatus.lastSyncAt)}"
+                                        is SyncStatus.Syncing -> "Se sincronizează…"
+                                        is SyncStatus.Error -> syncStatus.message
+                                        is SyncStatus.LocalOnly -> "Conectează Google pentru sincronizare Android ↔ iPhone"
+                                    }
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            if (googleEmail == null) {
+                                OutlinedButton(
+                                    onClick = onGoogleSignIn,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_google_signin_button"),
+                                ) {
+                                    Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = stringResource(R.string.sync_connect_google),
+                                        modifier = Modifier.padding(start = 8.dp),
+                                    )
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = onSyncNow,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_sync_now_button"),
+                                    ) {
+                                        Text(stringResource(R.string.sync_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    TextButton(
+                                        onClick = onGoogleSignOut,
+                                        modifier = Modifier.height(48.dp).testTag("settings_google_signout_button"),
+                                    ) {
+                                        Text(stringResource(R.string.sync_sign_out))
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(thickness = 0.6.dp, color = financeColors.hairlineBorder)
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { onDismiss(); onExportBackup() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("settings_export_backup_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text("Export", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { onDismiss(); onImportBackup() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("settings_import_backup_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text("Import", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                                }
+                            }
+                            Text(
+                                text = "Backup JSON v2 compatibil 1:1 cu varianta iPhone (PWA).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }

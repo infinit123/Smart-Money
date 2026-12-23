@@ -59,16 +59,20 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.FinanceTransaction
 import com.example.model.TransactionCategory
+import com.example.model.TransactionSource
 import com.example.model.TransactionType
+import com.example.model.WalletType
 import com.example.ui.theme.LocalFinanceColors
 import com.example.util.formatDateHeader
 import java.util.Calendar
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditTransactionSheet(
     initialTransaction: FinanceTransaction?,
     initialType: TransactionType = TransactionType.EXPENSE,
+    defaultWallet: WalletType = WalletType.MAIN,
     defaultTimestamp: Long,
     currency: String,
     onDismiss: () -> Unit,
@@ -79,6 +83,7 @@ fun AddEditTransactionSheet(
     val isEditing = initialTransaction != null
 
     var type by remember { mutableStateOf(initialTransaction?.type ?: initialType) }
+    var wallet by remember { mutableStateOf(initialTransaction?.wallet ?: defaultWallet) }
     var amountText by remember {
         mutableStateOf(
             initialTransaction?.amount?.let {
@@ -184,6 +189,21 @@ fun AddEditTransactionSheet(
                     ) {
                         Text(itemType.label)
                     }
+                }
+            }
+
+            // Wallet selector (Main salary vs Meal Vouchers)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WalletType.entries.forEach { w ->
+                    FilterChip(
+                        selected = wallet == w,
+                        onClick = { wallet = w },
+                        label = { Text(w.label) },
+                        modifier = Modifier.testTag("wallet_chip_${w.name.lowercase()}"),
+                    )
                 }
             }
 
@@ -399,6 +419,11 @@ fun AddEditTransactionSheet(
                                 note = note.trim(),
                                 timestamp = timestamp,
                                 isRecurring = isRecurring,
+                                syncId = initialTransaction?.syncId ?: UUID.randomUUID().toString(),
+                                source = initialTransaction?.source ?: TransactionSource.MANUAL,
+                                recurringRuleId = initialTransaction?.recurringRuleId,
+                                updatedAt = System.currentTimeMillis(),
+                                wallet = wallet,
                             )
                         )
                         onDismiss()

@@ -35,8 +35,10 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.FinanceTransaction
+import com.example.model.RecurringRule
 import com.example.model.TransactionType
 import com.example.model.UserProfile
 import com.example.ui.AiUiState
@@ -92,6 +95,7 @@ fun DashboardScreen(
     state: FinanceUiState,
     aiState: AiUiState,
     userProfile: UserProfile? = null,
+    upcomingReminders: List<RecurringRule> = emptyList(),
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onAddTransaction: (TransactionType) -> Unit,
@@ -99,6 +103,7 @@ fun DashboardScreen(
     onEditBudget: () -> Unit,
     onOpenPersonalization: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMealVouchers: () -> Unit = {},
     onNavigateToTransactions: () -> Unit,
     onNavigateToStats: () -> Unit,
     onNavigateToAdvisor: () -> Unit,
@@ -363,6 +368,112 @@ fun DashboardScreen(
                             value = if (balanceHidden) "••••" else formatAmount(state.totalExpenses, currency),
                             icon = Icons.Rounded.ArrowUpward,
                             accentColor = Color(0xFFFFAEA8),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Separate Meal Vouchers (Bonuri de masă) wallet card — strictly isolated from salary balance
+        item {
+            LuxuryCard(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenMealVouchers)
+                    .testTag("dashboard_meal_vouchers_card"),
+                cornerRadius = 22.dp,
+                borderColor = Color(0xFFD68D1F).copy(alpha = 0.45f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFFD68D1F).copy(alpha = if (financeColors.isDark) 0.18f else 0.14f),
+                                    Color.Transparent,
+                                )
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFD68D1F).copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Restaurant,
+                            contentDescription = null,
+                            tint = Color(0xFFD68D1F),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.vouchers_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Portofel separat de salariu",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = if (balanceHidden) "••••" else formatAmount(state.voucherBalance, currency),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFD68D1F),
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Deschide bonuri de masă",
+                            tint = Color(0xFFD68D1F),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Upcoming Recurring Payment Reminder Banner
+        if (upcomingReminders.isNotEmpty()) {
+            item {
+                val first = upcomingReminders.first()
+                LuxuryCard(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onNavigateToStats),
+                    cornerRadius = 18.dp,
+                    borderColor = financeColors.warning.copy(alpha = 0.45f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = financeColors.warning,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (upcomingReminders.size == 1) {
+                                "Plată apropiată: ${first.title} (${formatAmount(first.amount, currency)})"
+                            } else {
+                                "${upcomingReminders.size} plăți recurente scadente în curând (${first.title}…)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
                     }

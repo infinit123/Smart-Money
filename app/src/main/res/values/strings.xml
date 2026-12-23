@@ -106,6 +106,13 @@
     <string name="ai_prompt_save_15">Cum economisesc 15%?</string>
     <string name="ai_prompt_budget_check">Evaluează bugetul meu</string>
     <string name="ai_prompt_3month_plan">Plan economii 3 luni</string>
+    <string name="ai_monthly_goal_title">Obiectivul pentru %1$s</string>
+    <string name="ai_monthly_goal_empty">Spune-i lui Gemini ce vrei să realizezi luna aceasta pentru sfaturi personalizate.</string>
+    <string name="ai_monthly_goal_placeholder">Ex: Economisesc 1.000 RON și reduc comenzile</string>
+    <string name="ai_monthly_goal_set_cta">Setează obiectiv</string>
+    <string name="ai_monthly_goal_plan_cta">Plan AI</string>
+    <string name="ai_monthly_goal_active_badge">Activ în chat</string>
+    <string name="ai_monthly_goal_saved">Obiectivul lunii a fost salvat pentru Gemini AI.</string>
 
     <!-- Settings Dialog -->
     <string name="settings_title">Preferințe Smart Money</string>
@@ -187,4 +194,43 @@
     <string name="cd_ai_banner">Banner vizual consilier financiar</string>
     <string name="cd_budget_edit">Editează bugetul lunar</string>
     <string name="cd_toggle_balance">Ascunde sau afișează soldul</string>
+
+    <!-- Shortcuts -->
+    <string name="shortcut_quick_add">Adaugă rapid</string>
+    <string name="shortcut_scan_receipt">Scanează bon</string>
+    <string name="shortcut_meal_vouchers">Bonuri de masă</string>
+
+    <!-- Meal Vouchers Wallet -->
+    <string name="wallet_main">Cont principal</string>
+    <string name="wallet_vouchers">Bonuri de masă</string>
+    <string name="vouchers_title">Bonuri de masă</string>
+    <string name="vouchers_subtitle">Sold și istoric separat de salariu</string>
+    <string name="vouchers_balance_label">Sold bonuri disponibil</string>
+    <string name="vouchers_load_action">Încarcă bonuri</string>
+    <string name="vouchers_spend_action">Cheltuie bonuri</string>
+    <string name="vouchers_calculator_title">Încărcare lunară bonuri</string>
+    <string name="vouchers_value_per_day">Valoare tichet</string>
+    <string name="vouchers_working_days">Zile lucrătoare</string>
+    <string name="vouchers_empty">Nu ai încă tranzacții pe cardul de bonuri de masă.</string>
+
+    <!-- Cloud Sync & Unified Backup -->
+    <string name="sync_section_title">Sincronizare &amp; Backup</string>
+    <string name="sync_connect_google">Conectează cu Google</string>
+    <string name="sync_now">Sincronizează acum</string>
+    <string name="sync_sign_out">Deconectează</string>
+    <string name="sync_local_only">Doar local pe telefon</string>
+    <string name="backup_export">Exportă backup JSON v2</string>
+    <string name="backup_import">Importă backup JSON</string>
+
+    <!-- Smart Capture -->
+    <string name="capture_sheet_title">Adăugare rapidă</string>
+    <string name="capture_manual">Adăugare manuală</string>
+    <string name="capture_receipt">Scanează bon (foto)</string>
+    <string name="capture_csv">Importă extras CSV</string>
+    <string name="capture_voice">Dictare sau text liber</string>
+    <string name="capture_voice_hint">Ex: „Am dat 45 lei la cafea ieri”</string>
+
+    <!-- Recurring & Goals -->
+    <string name="recurring_section_title">Plăți recurente</string>
+    <string name="goals_section_title">Obiective economisire</string>
 </resources>

@@ -1,11 +1,17 @@
 package com.example.data.ai
 
+import android.graphics.Bitmap
 import android.util.Log
 import com.example.model.AdvisorChatMessage
 import com.example.model.AiAnalysisResult
 import com.example.model.AiInsight
 import com.example.model.FinancialSnapshot
 import com.example.model.InsightSeverity
+import com.example.model.ParsedDraftTransaction
+import com.example.model.TransactionCategory
+import com.example.model.TransactionSource
+import com.example.model.TransactionType
+import com.example.model.WalletType
 import com.example.util.formatAmount
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -26,6 +32,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -58,6 +65,9 @@ interface AiRepository {
         snapshot: FinancialSnapshot,
         recentContext: String,
     ): Flow<String>
+    suspend fun extractReceiptTransaction(bitmap: Bitmap, currency: String): ParsedDraftTransaction
+    suspend fun parseNaturalLanguageExpense(input: String, currency: String): ParsedDraftTransaction
+    suspend fun categorizeBatch(items: List<ParsedDraftTransaction>): List<ParsedDraftTransaction>
 }
 
 class FirebaseAiRepository : AiRepository {
@@ -206,6 +216,9 @@ class FirebaseAiRepository : AiRepository {
             appendLine("- Număr tranzacții luna curentă: ${snapshot.transactionCount}")
             appendLine("- Cheltuieli pe categorii: $categoriesText")
             appendLine("- Bugete depășite: $exceededText")
+            if (snapshot.monthlyGoal.isNotBlank()) {
+                appendLine("- OBIECTIVUL UTILIZATORULUI PENTRU ACEASTĂ LUNĂ: \"${snapshot.monthlyGoal}\" (evaluează progresul real față de acest obiectiv și oferă pași concreți pentru a-l atinge)")
+            }
             if (recentContext.isNotBlank()) {
                 appendLine("- Ultimele tranzacții:")
                 appendLine(recentContext)
@@ -222,6 +235,9 @@ class FirebaseAiRepository : AiRepository {
             appendLine()
             appendLine(
                 "Generează o analiză financiară completă în format JSON conform schemei. " +
+                    (if (snapshot.monthlyGoal.isNotBlank()) {
+                        "Ține cont explicit de obiectivul lunar al utilizatorului și include cel puțin o recomandare concretă pentru a-l atinge. "
+                    } else "") +
                     "Dacă nu există încă tranzacții, oferă 3 sfaturi excelente de start pentru organizarea primului buget cu un scor neutru (ex: 70)."
             )
         }
@@ -355,5 +371,175 @@ class FirebaseAiRepository : AiRepository {
         if (finalText.isBlank()) {
             throw IllegalStateException("Gemini nu a returnat niciun răspuns.")
         }
+    }
+
+    private val singleDraftSchema: Schema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Nume comerciant sau descriere scurtă în română"),
+            "amount" to Schema.double(description = "Sumă pozitivă"),
+            "type" to Schema.enumeration(values = listOf("EXPENSE", "INCOME")),
+            "category" to Schema.enumeration(
+                values = TransactionCategory.entries.map { it.name },
+            ),
+            "wallet" to Schema.enumeration(values = listOf("MAIN", "MEAL_VOUCHERS")),
+            "dateOffsetDays" to Schema.integer(description = "0 = azi, -1 = ieri, etc."),
+            "note" to Schema.string(description = "Scurtă notiță opțională"),
+        ),
+        optionalProperties = listOf("note", "dateOffsetDays"),
+    )
+
+    private val batchCategorySchema: Schema = Schema.obj(
+        properties = mapOf(
+            "items" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "index" to Schema.integer(),
+                        "category" to Schema.enumeration(values = TransactionCategory.entries.map { it.name }),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    private fun draftConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = singleDraftSchema
+        maxOutputTokens = 2048
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
+    }
+
+    private fun batchConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = batchCategorySchema
+        maxOutputTokens = 4096
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
+    }
+
+    private val primaryDraftModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = draftConfig(ThinkingLevel.LOW),
+        )
+    }
+
+    private val fallbackDraftModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = draftConfig(ThinkingLevel.MINIMAL),
+        )
+    }
+
+    private val primaryBatchModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = batchConfig(ThinkingLevel.LOW),
+        )
+    }
+
+    private val fallbackBatchModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = batchConfig(ThinkingLevel.MINIMAL),
+        )
+    }
+
+    private fun scaleBitmapSafely(bitmap: Bitmap, maxDim: Int = 1400): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        val largest = maxOf(w, h)
+        if (largest <= maxDim) return bitmap
+        val ratio = maxDim.toFloat() / largest.toFloat()
+        val newW = (w * ratio).roundToInt().coerceAtLeast(1)
+        val newH = (h * ratio).roundToInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, newW, newH, true)
+    }
+
+    override suspend fun extractReceiptTransaction(bitmap: Bitmap, currency: String): ParsedDraftTransaction {
+        val safeBitmap = scaleBitmapSafely(bitmap)
+        val prompt = content {
+            image(safeBitmap)
+            text(
+                "Extrage datele principale din acest bon fiscal sau factură (monedă implicită: $currency). " +
+                    "Dacă pare bon alimentar/supermarket/restaurant/plată cu tichete de masă, setează wallet='MEAL_VOUCHERS' doar dacă menționează explicit tichete/bonuri/card de masă, altfel 'MAIN'. " +
+                    "Returnează JSON strict conform schemei."
+            )
+        }
+        val jsonString = runWithFallback(primaryDraftModel, fallbackDraftModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buf.append(chunk.text.orEmpty())
+            }
+            buf.toString()
+        }
+        if (jsonString.isBlank()) throw IllegalStateException("Nu am putut citi datele de pe bon.")
+        return parseDraftJson(jsonString, TransactionSource.RECEIPT)
+    }
+
+    override suspend fun parseNaturalLanguageExpense(input: String, currency: String): ParsedDraftTransaction {
+        val prompt = "Interpretează următoarea notă financiară în limba română (monedă: $currency): \"$input\". " +
+            "Dacă menționează bonuri de masă, tichete de masă sau card de masă, setează wallet='MEAL_VOUCHERS', altfel 'MAIN'. " +
+            "Returnează JSON strict conform schemei."
+        val jsonString = runWithFallback(primaryDraftModel, fallbackDraftModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buf.append(chunk.text.orEmpty())
+            }
+            buf.toString()
+        }
+        if (jsonString.isBlank()) throw IllegalStateException("Nu am putut interpreta textul.")
+        return parseDraftJson(jsonString, TransactionSource.VOICE)
+    }
+
+    override suspend fun categorizeBatch(items: List<ParsedDraftTransaction>): List<ParsedDraftTransaction> {
+        if (items.isEmpty()) return items
+        val chunk = items.take(60)
+        val listText = chunk.mapIndexed { idx, item ->
+            "$idx | ${item.type.name} | ${item.amount} | ${item.title}"
+        }.joinToString("\n")
+        val prompt = "Clasifică fiecare tranzacție bancară de mai jos în cea mai potrivită categorie Smart Money:\n$listText"
+        val jsonString = runWithFallback(primaryBatchModel, fallbackBatchModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { c ->
+                buf.append(c.text.orEmpty())
+            }
+            buf.toString()
+        }
+        if (jsonString.isBlank()) return items
+        val obj = JSONObject(jsonString)
+        val arr = obj.optJSONArray("items") ?: JSONArray()
+        val overrides = mutableMapOf<Int, TransactionCategory>()
+        for (i in 0 until arr.length()) {
+            val row = arr.optJSONObject(i) ?: continue
+            val idx = row.optInt("index", -1)
+            val catRaw = row.optString("category", "")
+            val cat = TransactionCategory.entries.firstOrNull { it.name == catRaw }
+            if (idx in chunk.indices && cat != null) {
+                overrides[idx] = cat
+            }
+        }
+        return items.mapIndexed { idx, item ->
+            val cat = overrides[idx]
+            if (cat != null && cat.type == item.type) item.copy(category = cat) else item
+        }
+    }
+
+    private fun parseDraftJson(rawJson: String, source: TransactionSource): ParsedDraftTransaction {
+        val json = JSONObject(rawJson)
+        val typeRaw = json.optString("type", "EXPENSE")
+        val type = if (typeRaw == "INCOME") TransactionType.INCOME else TransactionType.EXPENSE
+        val cat = TransactionCategory.fromName(json.optString("category", ""), type)
+        val wallet = WalletType.fromName(json.optString("wallet", "MAIN"))
+        val offsetDays = json.optInt("dateOffsetDays", 0).coerceIn(-365, 30)
+        val ts = System.currentTimeMillis() + (offsetDays * 86_400_000L)
+        return ParsedDraftTransaction(
+            title = json.optString("title", "Tranzacție").trim().ifBlank { "Tranzacție" }.take(120),
+            amount = json.optDouble("amount", 0.0).coerceAtLeast(0.01),
+            type = type,
+            category = cat,
+            note = json.optString("note", "").trim().take(500),
+            timestamp = ts,
+            source = source,
+            wallet = wallet,
+        )
     }
 }

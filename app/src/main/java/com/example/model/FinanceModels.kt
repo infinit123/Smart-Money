@@ -120,6 +120,40 @@ enum class TransactionFilter(val label: String) {
     INCOME("Venituri"),
 }
 
+enum class TransactionSource(val label: String) {
+    MANUAL("Manual"),
+    RECEIPT("Bon scanat"),
+    CSV("Import CSV"),
+    VOICE("Dictare rapidă"),
+    RECURRING("Automat");
+
+    companion object {
+        fun fromName(name: String): TransactionSource =
+            entries.firstOrNull { it.name == name } ?: MANUAL
+    }
+}
+
+enum class RecurringFrequency(val label: String) {
+    WEEKLY("Săptămânal"),
+    MONTHLY("Lunar"),
+    YEARLY("Anual");
+
+    companion object {
+        fun fromName(name: String): RecurringFrequency =
+            entries.firstOrNull { it.name == name } ?: MONTHLY
+    }
+}
+
+enum class WalletType(val label: String) {
+    MAIN("Cont principal"),
+    MEAL_VOUCHERS("Bonuri de masă");
+
+    companion object {
+        fun fromName(name: String): WalletType =
+            entries.firstOrNull { it.name == name } ?: MAIN
+    }
+}
+
 data class FinanceTransaction(
     val id: Long = 0,
     val title: String,
@@ -129,7 +163,64 @@ data class FinanceTransaction(
     val note: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val isRecurring: Boolean = false,
+    val syncId: String = java.util.UUID.randomUUID().toString(),
+    val source: TransactionSource = TransactionSource.MANUAL,
+    val recurringRuleId: String? = null,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+    val wallet: WalletType = WalletType.MAIN,
 )
+
+data class RecurringRule(
+    val syncId: String = java.util.UUID.randomUUID().toString(),
+    val title: String,
+    val amount: Double,
+    val type: TransactionType,
+    val category: TransactionCategory,
+    val frequency: RecurringFrequency = RecurringFrequency.MONTHLY,
+    val dayOfMonth: Int = 1,
+    val nextDueAt: Long,
+    val autoCreate: Boolean = true,
+    val remindDaysBefore: Int = 2,
+    val active: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)
+
+data class SavingsGoal(
+    val syncId: String = java.util.UUID.randomUUID().toString(),
+    val title: String,
+    val targetAmount: Double,
+    val currentAmount: Double = 0.0,
+    val targetDate: Long? = null,
+    val accentKey: String = "EMERALD",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+) {
+    val progress: Float
+        get() = if (targetAmount <= 0.0) 0f else (currentAmount / targetAmount).toFloat().coerceIn(0f, 1f)
+}
+
+data class ParsedDraftTransaction(
+    val tempId: String = java.util.UUID.randomUUID().toString(),
+    val title: String,
+    val amount: Double,
+    val type: TransactionType,
+    val category: TransactionCategory,
+    val note: String = "",
+    val timestamp: Long = System.currentTimeMillis(),
+    val source: TransactionSource = TransactionSource.MANUAL,
+    val selected: Boolean = true,
+    val isDuplicate: Boolean = false,
+    val wallet: WalletType = WalletType.MAIN,
+)
+
+sealed interface SyncStatus {
+    data object LocalOnly : SyncStatus
+    data object Syncing : SyncStatus
+    data class Synced(val lastSyncAt: Long, val userEmail: String?) : SyncStatus
+    data class Error(val message: String) : SyncStatus
+}
 
 data class CategoryBudget(
     val category: TransactionCategory,
@@ -210,6 +301,7 @@ data class FinancialSnapshot(
     val exceededBudgets: List<CategoryBudget>,
     val recurringExpensesTotal: Double,
     val transactionCount: Int,
+    val monthlyGoal: String = "",
 )
 
 enum class InsightSeverity {

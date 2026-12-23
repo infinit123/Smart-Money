@@ -48,7 +48,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.FinanceTransaction
+import com.example.model.TransactionSource
 import com.example.model.TransactionType
+import com.example.model.WalletType
 import com.example.ui.theme.LocalFinanceColors
 import com.example.util.formatAmount
 import com.example.util.formatShortDate
@@ -284,6 +286,38 @@ fun TransactionLedgerRow(
                         tint = financeColors.gold,
                         modifier = Modifier.size(13.dp),
                     )
+                }
+                if (transaction.wallet == WalletType.MEAL_VOUCHERS) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFFD68D1F).copy(alpha = 0.18f),
+                    ) {
+                        Text(
+                            text = "Bonuri",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFD68D1F),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                } else if (transaction.source != TransactionSource.MANUAL && transaction.source != TransactionSource.RECURRING) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    ) {
+                        Text(
+                            text = when (transaction.source) {
+                                TransactionSource.RECEIPT -> "Bon AI"
+                                TransactionSource.CSV -> "CSV"
+                                TransactionSource.VOICE -> "Voce"
+                                else -> ""
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
                 }
             }
         }

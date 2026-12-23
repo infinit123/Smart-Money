@@ -41,12 +41,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.CategoryBudget
+import com.example.model.RecurringRule
+import com.example.model.SavingsGoal
 import com.example.model.TransactionCategory
 import com.example.ui.FinanceUiState
 import com.example.ui.components.DonutExpenseChart
 import com.example.ui.components.IncomeExpenseBarChart
 import com.example.ui.components.LuxuryCard
 import com.example.ui.components.MonthSelectorRow
+import com.example.ui.components.RecurringGoalsSection
 import com.example.ui.theme.LocalFinanceColors
 import com.example.util.formatAmount
 
@@ -56,6 +59,12 @@ fun StatsScreen(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onEditCategoryBudget: (CategoryBudget) -> Unit,
+    onUpsertRecurringRule: (RecurringRule) -> Unit = {},
+    onDeleteRecurringRule: (String) -> Unit = {},
+    onUpsertSavingsGoal: (SavingsGoal) -> Unit = {},
+    onContributeGoal: (SavingsGoal, Double) -> Unit = { _, _ -> },
+    onDeleteSavingsGoal: (String) -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val financeColors = LocalFinanceColors.current
@@ -329,6 +338,22 @@ fun StatsScreen(
                     }
                 }
             }
+        }
+
+        // Recurring Payments & Savings Goals
+        item {
+            Spacer(modifier = Modifier.height(6.dp))
+            RecurringGoalsSection(
+                recurringRules = state.recurringRules,
+                savingsGoals = state.savingsGoals,
+                currency = currency,
+                onUpsertRule = onUpsertRecurringRule,
+                onDeleteRule = onDeleteRecurringRule,
+                onUpsertGoal = onUpsertSavingsGoal,
+                onContributeGoal = onContributeGoal,
+                onDeleteGoal = onDeleteSavingsGoal,
+                onRequestNotificationPermission = onRequestNotificationPermission,
+            )
         }
     }
 }
