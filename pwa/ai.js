@@ -1,4 +1,4 @@
-/* Real Gemini AI advisor & smart capture client (uses strictly the user's locally stored API key — never hardcoded, never mocked) */
+/* Real Gemini AI advisor & smart capture client (uses strictly the user's cloud-synced API key — never hardcoded, never mocked) */
 window.SmartAI = (() => {
   const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
   const MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
@@ -8,17 +8,29 @@ window.SmartAI = (() => {
   const VALID_EXPENSE_CATS = ['FOOD', 'TRANSPORT', 'HOUSING', 'HEALTH', 'ENTERTAINMENT', 'SHOPPING', 'EDUCATION', 'OTHER_EXPENSE'];
   const VALID_INCOME_CATS = ['SALARY', 'FREELANCE', 'INVESTMENT', 'GIFT', 'OTHER_INCOME'];
 
-  function buildPrompt(snapshot, recentContext) {
+  function buildVoucherBlock(snapshot, includeVouchers) {
+    if (!includeVouchers) return '';
+    return `
+BONURI DE MASĂ (portofel separat inclus la cerere):
+- Sold disponibil bonuri: ${Number(snapshot.voucherBalance || 0).toFixed(2)} ${snapshot.currency}
+- Încărcat luna aceasta: ${Number(snapshot.voucherMonthIncome || 0).toFixed(2)} ${snapshot.currency}
+- Cheltuit luna aceasta: ${Number(snapshot.voucherMonthExpenses || 0).toFixed(2)} ${snapshot.currency}
+- Ritm sigur zilnic din bonuri până la reîncărcare: ${Number(snapshot.voucherDailySafe || 0).toFixed(2)} ${snapshot.currency}/zi`;
+  }
+
+  function buildPrompt(snapshot, recentContext, includeVouchers = false) {
     const cats = snapshot.topCategories.length
       ? snapshot.topCategories.map((c) => `- ${c.label}: ${c.amount.toFixed(2)} ${snapshot.currency} (${Math.round(c.pct * 100)}%)`).join('\n')
       : '- Fără cheltuieli înregistrate încă.';
     return `Analizează situația financiară din ${snapshot.monthLabel} (${snapshot.currency}):
+Portofel Principal (Salariu):
 Venituri: ${snapshot.income.toFixed(2)}
 Cheltuieli: ${snapshot.expenses.toFixed(2)}
 Sold net: ${snapshot.balance.toFixed(2)}
 Buget lunar: ${snapshot.monthlyBudget.toFixed(2)}
 Rată economisire: ${snapshot.savingsRate}%
 ${snapshot.monthlyGoal ? `OBIECTIVUL UTILIZATORULUI PENTRU ACEASTĂ LUNĂ: "${snapshot.monthlyGoal}" (evaluează progresul real față de acest obiectiv și oferă cel puțin o recomandare concretă pentru a-l atinge)` : ''}
+${buildVoucherBlock(snapshot, includeVouchers)}
 Top categorii:\n${cats}
 ${recentContext ? `Tranzacții recente:\n${recentContext}` : ''}
 
@@ -72,6 +84,9 @@ Returnează strict un obiect JSON valid cu câmpurile:
   }
 
   async function callGemini(apiKey, contents, jsonMode = false) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error('Ești offline momentan. Reconectează-te la internet pentru a folosi Gemini AI.');
+    }
     const body = {
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
       contents,
@@ -140,22 +155,33 @@ Returnează strict un obiect JSON valid cu câmpurile:
     };
   }
 
-  async function analyze(apiKey, snapshot, recentContext) {
+  function looksLikeTransactionMessage(text) {
+    const s = String(text || '').toLowerCase();
+    const hasNumber = /\d+(?:[.,]\d{1,2})?/.test(s);
+    const hasCue = /(am\s+dat|am\s+platit|am\s+plătit|am\s+cheltuit|am\s+luat|am\s+cumparat|am\s+cumpărat|am\s+incasat|am\s+încasat|am\s+primit|salariu|bonuri|tichete|lei|ron|eur|usd|\bpaid\b|\bspent\b)/i.test(s);
+    const isQuestion = /\?$/.test(s.trim()) || /^(cum|cat|cât|unde|care|de\s+ce|evalueaz|analizeaz|fa-mi|fă-mi|obiectiv)/i.test(s.trim());
+    return hasNumber && hasCue && !isQuestion;
+  }
+
+  async function analyze(apiKey, snapshot, recentContext, includeVouchers = false) {
     requireKey(apiKey);
-    const raw = await callGemini(apiKey, [{ role: 'user', parts: [{ text: buildPrompt(snapshot, recentContext) }] }], true);
+    const raw = await callGemini(apiKey, [{ role: 'user', parts: [{ text: buildPrompt(snapshot, recentContext, includeVouchers) }] }], true);
     const parsed = parseJsonResponse(raw);
     return {
       healthScore: Number(parsed.healthScore) || 70,
       headline: String(parsed.headline || 'Analiză Smart Money'),
       summary: String(parsed.summary || ''),
       insights: Array.isArray(parsed.insights) ? parsed.insights : [],
+      generatedAt: Date.now(),
+      includeVouchers: Boolean(includeVouchers),
     };
   }
 
-  async function ask(apiKey, question, history, snapshot, recentContext) {
+  async function ask(apiKey, question, history, snapshot, recentContext, includeVouchers = false) {
     requireKey(apiKey);
     const goalLine = snapshot.monthlyGoal ? `\nObiectivul utilizatorului pentru ${snapshot.monthLabel}: "${snapshot.monthlyGoal}". Adaptează răspunsul pentru a-l ajuta să îl atingă.` : '';
-    const context = `Context financiar (${snapshot.monthLabel}): venituri ${snapshot.income.toFixed(2)} ${snapshot.currency}, cheltuieli ${snapshot.expenses.toFixed(2)} ${snapshot.currency}, sold ${snapshot.balance.toFixed(2)} ${snapshot.currency}, buget ${snapshot.monthlyBudget.toFixed(2)} ${snapshot.currency}.${goalLine}\n${recentContext}`;
+    const voucherBlock = buildVoucherBlock(snapshot, includeVouchers);
+    const context = `Context financiar (${snapshot.monthLabel}): venituri ${snapshot.income.toFixed(2)} ${snapshot.currency}, cheltuieli ${snapshot.expenses.toFixed(2)} ${snapshot.currency}, sold ${snapshot.balance.toFixed(2)} ${snapshot.currency}, buget ${snapshot.monthlyBudget.toFixed(2)} ${snapshot.currency}.${goalLine}${voucherBlock}\n${recentContext}`;
     const contents = [
       { role: 'user', parts: [{ text: context }] },
       { role: 'model', parts: [{ text: 'Am înțeles datele tale financiare. Cu ce te pot ajuta?' }] },
@@ -214,5 +240,28 @@ ${sample}`;
     });
   }
 
-  return { analyze, ask, extractReceipt, parseNaturalLanguage, categorizeBatch };
+  function buildSmartPrompts(report, voucherPacing, includeVouchers, monthlyGoal) {
+    const prompts = [];
+    if (report?.biggestIncrease) {
+      prompts.push(`De ce a crescut „${report.biggestIncrease.label}” cu +${report.biggestIncrease.deltaPct}%?`);
+    }
+    if (monthlyGoal) {
+      prompts.push('Cum stau cu obiectivul lunii?');
+    }
+    if (includeVouchers && voucherPacing) {
+      prompts.push('Cum să împart bonurile de masă eficient?');
+    }
+    prompts.push('Unde cheltui cel mai mult?', 'Cum economisesc 15%?', 'Evaluează bugetul meu');
+    return Array.from(new Set(prompts)).slice(0, 4);
+  }
+
+  return {
+    analyze,
+    ask,
+    extractReceipt,
+    parseNaturalLanguage,
+    categorizeBatch,
+    looksLikeTransactionMessage,
+    buildSmartPrompts,
+  };
 })();

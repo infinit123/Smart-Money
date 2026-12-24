@@ -93,6 +93,12 @@
         "glassIntensity": { "type": "number" },
         "effectsEnabled": { "type": "boolean" },
         "soundsEnabled": { "type": "boolean" },
+        "voucherCardStyle": { "type": "string" },
+        "voucherCustomHex": { "type": "string" },
+        "voucherDefaultValue": { "type": "number" },
+        "voucherDefaultDays": { "type": "integer" },
+        "voucherLoadDay": { "type": "integer" },
+        "voucherMonthlyTarget": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

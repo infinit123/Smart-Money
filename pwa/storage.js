@@ -16,6 +16,12 @@ window.SmartStorage = (() => {
     glassIntensity: 0.65,
     effectsEnabled: true,
     soundsEnabled: true,
+    voucherCardStyle: 'amber',
+    voucherCustomHex: '#B57618',
+    voucherDefaultValue: 40,
+    voucherDefaultDays: 21,
+    voucherLoadDay: 10,
+    voucherMonthlyTarget: 0,
   };
 
   let fb = null;
@@ -42,7 +48,82 @@ window.SmartStorage = (() => {
     remoteMonthlyGoalIds: new Set(),
     remoteSettingIds: new Set(),
     syncing: false,
+    online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+    inFlightWrites: 0,
+    pendingMetaCount: 0,
+    lastSyncedAt: null,
+    lastSyncError: '',
   };
+
+  let netListenersBound = false;
+  function getSyncStatus() {
+    if (!cache.online) {
+      return {
+        mode: 'offline',
+        pendingWrites: cache.inFlightWrites + cache.pendingMetaCount,
+        lastSyncedAt: cache.lastSyncedAt,
+        online: false,
+        error: cache.lastSyncError,
+      };
+    }
+    if (cache.lastSyncError) {
+      return {
+        mode: 'error',
+        pendingWrites: cache.inFlightWrites + cache.pendingMetaCount,
+        lastSyncedAt: cache.lastSyncedAt,
+        online: true,
+        error: cache.lastSyncError,
+      };
+    }
+    if (cache.inFlightWrites > 0 || cache.pendingMetaCount > 0) {
+      return {
+        mode: 'syncing',
+        pendingWrites: cache.inFlightWrites + cache.pendingMetaCount,
+        lastSyncedAt: cache.lastSyncedAt,
+        online: true,
+        error: '',
+      };
+    }
+    return {
+      mode: 'synced',
+      pendingWrites: 0,
+      lastSyncedAt: cache.lastSyncedAt,
+      online: true,
+      error: '',
+    };
+  }
+
+  function trackWrite(promise) {
+    cache.inFlightWrites += 1;
+    cache.lastSyncError = '';
+    notify('sync');
+    return Promise.resolve(promise)
+      .then((res) => {
+        cache.lastSyncedAt = Date.now();
+        return res;
+      })
+      .catch((err) => {
+        if (cache.online) cache.lastSyncError = err?.message || 'Eroare de sincronizare';
+        throw err;
+      })
+      .finally(() => {
+        cache.inFlightWrites = Math.max(0, cache.inFlightWrites - 1);
+        notify('sync');
+      });
+  }
+
+  function markSnapSync(snap) {
+    const hasPending = Boolean(snap?.metadata?.hasPendingWrites);
+    const fromCache = Boolean(snap?.metadata?.fromCache);
+    if (hasPending) {
+      cache.pendingMetaCount = Math.max(1, cache.pendingMetaCount);
+    } else if (!fromCache) {
+      cache.pendingMetaCount = 0;
+      cache.lastSyncedAt = Date.now();
+      cache.lastSyncError = '';
+    }
+    notify('sync');
+  }
 
   function resetCache() {
     cache.transactions = [];
@@ -158,6 +239,12 @@ window.SmartStorage = (() => {
       glassIntensity: clampNum(p.glassIntensity, 0.2, 1.0, 0.65),
       effectsEnabled: p.effectsEnabled !== false,
       soundsEnabled: p.soundsEnabled !== false,
+      voucherCardStyle: String(p.voucherCardStyle || 'amber').toLowerCase().slice(0, 30) || 'amber',
+      voucherCustomHex: String(p.voucherCustomHex || DEFAULT_PREFS.voucherCustomHex).slice(0, 16),
+      voucherDefaultValue: clampNum(p.voucherDefaultValue, 1, 10000, 40),
+      voucherDefaultDays: Math.round(clampNum(p.voucherDefaultDays, 1, 31, 21)),
+      voucherLoadDay: Math.round(clampNum(p.voucherLoadDay, 1, 31, 10)),
+      voucherMonthlyTarget: clampNum(p.voucherMonthlyTarget, 0, 1000000, 0),
     };
   }
 
@@ -372,6 +459,12 @@ window.SmartStorage = (() => {
       glassIntensity: norm.glassIntensity,
       effectsEnabled: norm.effectsEnabled,
       soundsEnabled: norm.soundsEnabled,
+      voucherCardStyle: norm.voucherCardStyle.toUpperCase().slice(0, 30) || 'AMBER',
+      voucherCustomHex: String(norm.voucherCustomHex || DEFAULT_PREFS.voucherCustomHex).slice(0, 16),
+      voucherDefaultValue: norm.voucherDefaultValue,
+      voucherDefaultDays: norm.voucherDefaultDays,
+      voucherLoadDay: norm.voucherLoadDay,
+      voucherMonthlyTarget: norm.voucherMonthlyTarget,
       updatedAt: fb.serverTimestamp(),
     };
     if (cache.remoteSettingIds.has('preferences')) {
@@ -457,8 +550,9 @@ window.SmartStorage = (() => {
       cache.remoteTxIds = ids;
       cache.allTransactions = nextAll;
       cache.transactions = nextAll.filter((t) => !t.deletedAt).sort((a, b) => b.timestamp - a.timestamp);
-      notify('data');
-    }, (err) => console.warn('Firestore tx listener:', err)));
+      markSnapSync(snap);
+      notify('data', { collection: 'transactions' });
+    }, (err) => { cache.lastSyncError = err?.message || 'Eroare sincronizare'; notify('sync'); console.warn('Firestore tx listener:', err); }));
 
     const budgetRef = fb.collection(fb.db, 'users', uid, 'categoryBudgets');
     unsubscribers.push(fb.onSnapshot(budgetRef, (snap) => {
@@ -472,7 +566,8 @@ window.SmartStorage = (() => {
       });
       cache.remoteBudgetIds = ids;
       cache.budgets = map;
-      notify('data');
+      markSnapSync(snap);
+      notify('data', { collection: 'budgets' });
     }, (err) => console.warn('Firestore budgets listener:', err)));
 
     const rulesRef = fb.collection(fb.db, 'users', uid, 'recurringRules');
@@ -487,7 +582,8 @@ window.SmartStorage = (() => {
       cache.remoteRuleIds = ids;
       cache.allRecurringRules = all;
       cache.recurringRules = all.filter((r) => !r.deletedAt);
-      notify('data');
+      markSnapSync(snap);
+      notify('data', { collection: 'recurringRules' });
     }, (err) => console.warn('Firestore rules listener:', err)));
 
     const goalsRef = fb.collection(fb.db, 'users', uid, 'savingsGoals');
@@ -502,7 +598,8 @@ window.SmartStorage = (() => {
       cache.remoteGoalIds = ids;
       cache.allSavingsGoals = all;
       cache.savingsGoals = all.filter((g) => !g.deletedAt);
-      notify('data');
+      markSnapSync(snap);
+      notify('data', { collection: 'savingsGoals' });
     }, (err) => console.warn('Firestore goals listener:', err)));
 
     const monthlyRef = fb.collection(fb.db, 'users', uid, 'monthlyGoals');
@@ -517,7 +614,8 @@ window.SmartStorage = (() => {
       });
       cache.remoteMonthlyGoalIds = ids;
       cache.monthlyAiGoals = map;
-      notify('data');
+      markSnapSync(snap);
+      notify('data', { collection: 'monthlyGoals' });
     }, (err) => console.warn('Firestore monthlyGoals listener:', err)));
 
     const settingsRef = fb.collection(fb.db, 'users', uid, 'settings');
@@ -543,17 +641,23 @@ window.SmartStorage = (() => {
       cache.remoteSettingIds = ids;
       if (!foundAi) cache.geminiKey = '';
       if (!foundProfile && user.displayName) {
-        writeProfileDoc(uid, user.displayName).catch(() => {});
+        trackWrite(writeProfileDoc(uid, user.displayName)).catch(() => {});
       }
       if (!foundPrefs && !snap.metadata.fromCache) {
-        writePreferencesDoc(uid, cache.prefs).catch(() => {});
+        trackWrite(writePreferencesDoc(uid, cache.prefs)).catch(() => {});
       }
-      notify('data');
+      markSnapSync(snap);
+      notify('data', { collection: 'settings' });
     }, (err) => console.warn('Firestore settings listener:', err)));
   }
 
   async function init(onChange) {
     onChangeCb = onChange;
+    if (!netListenersBound && typeof window !== 'undefined') {
+      netListenersBound = true;
+      window.addEventListener('online', () => { cache.online = true; cache.lastSyncError = ''; notify('sync'); });
+      window.addEventListener('offline', () => { cache.online = false; notify('sync'); });
+    }
     if (!fb) {
       fb = await import('./firebase-client.js');
     }
@@ -806,8 +910,8 @@ window.SmartStorage = (() => {
     }
 
     if (uid) {
-      newTxs.forEach((t) => writeTxDoc(uid, t).catch((e) => console.warn('Recurring tx write:', e)));
-      dirtyRules.forEach((r) => writeRuleDoc(uid, r).catch((e) => console.warn('Recurring rule write:', e)));
+      newTxs.forEach((t) => trackWrite(writeTxDoc(uid, t)).catch((e) => console.warn('Recurring tx write:', e)));
+      dirtyRules.forEach((r) => trackWrite(writeRuleDoc(uid, r)).catch((e) => console.warn('Recurring rule write:', e)));
     }
     cache.allTransactions = txs;
     cache.transactions = txs.filter((t) => !t.deletedAt);
@@ -827,14 +931,14 @@ window.SmartStorage = (() => {
       for (const [syncId, prev] of prevBySync.entries()) {
         if (!nextBySync.has(syncId)) {
           const deleted = { ...prev, deletedAt: Date.now(), updatedAt: Date.now() };
-          writeTxDoc(uid, deleted).catch((e) => console.warn('Delete tx:', e));
+          trackWrite(writeTxDoc(uid, deleted)).catch((e) => console.warn('Delete tx:', e));
         }
       }
       // Upsert created or updated items
       for (const item of normalized) {
         const prev = prevBySync.get(item.syncId);
         if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
-          writeTxDoc(uid, item).catch((e) => console.warn('Save tx:', e));
+          trackWrite(writeTxDoc(uid, item)).catch((e) => console.warn('Save tx:', e));
         }
       }
     }
@@ -850,13 +954,13 @@ window.SmartStorage = (() => {
     if (uid) {
       for (const [syncId, prev] of prevBySync.entries()) {
         if (!nextBySync.has(syncId)) {
-          writeRuleDoc(uid, { ...prev, deletedAt: Date.now(), updatedAt: Date.now() }).catch((e) => console.warn('Delete rule:', e));
+          trackWrite(writeRuleDoc(uid, { ...prev, deletedAt: Date.now(), updatedAt: Date.now() })).catch((e) => console.warn('Delete rule:', e));
         }
       }
       for (const rule of normalized) {
         const prev = prevBySync.get(rule.syncId);
         if (!prev || JSON.stringify(prev) !== JSON.stringify(rule)) {
-          writeRuleDoc(uid, rule).catch((e) => console.warn('Save rule:', e));
+          trackWrite(writeRuleDoc(uid, rule)).catch((e) => console.warn('Save rule:', e));
         }
       }
     }
@@ -872,13 +976,13 @@ window.SmartStorage = (() => {
     if (uid) {
       for (const [syncId, prev] of prevBySync.entries()) {
         if (!nextBySync.has(syncId)) {
-          writeGoalDoc(uid, { ...prev, deletedAt: Date.now(), updatedAt: Date.now() }).catch((e) => console.warn('Delete goal:', e));
+          trackWrite(writeGoalDoc(uid, { ...prev, deletedAt: Date.now(), updatedAt: Date.now() })).catch((e) => console.warn('Delete goal:', e));
         }
       }
       for (const goal of normalized) {
         const prev = prevBySync.get(goal.syncId);
         if (!prev || JSON.stringify(prev) !== JSON.stringify(goal)) {
-          writeGoalDoc(uid, goal).catch((e) => console.warn('Save goal:', e));
+          trackWrite(writeGoalDoc(uid, goal)).catch((e) => console.warn('Save goal:', e));
         }
       }
     }
@@ -897,7 +1001,7 @@ window.SmartStorage = (() => {
       const allKeys = new Set([...Object.keys(prev), ...Object.keys(clean)]);
       allKeys.forEach((cat) => {
         if (prev[cat] !== clean[cat]) {
-          writeBudgetDoc(uid, cat, clean[cat] || 0).catch((e) => console.warn('Save budget:', e));
+          trackWrite(writeBudgetDoc(uid, cat, clean[cat] || 0)).catch((e) => console.warn('Save budget:', e));
         }
       });
     }
@@ -916,24 +1020,55 @@ window.SmartStorage = (() => {
       const allKeys = new Set([...Object.keys(prev), ...Object.keys(clean)]);
       allKeys.forEach((mk) => {
         if (prev[mk] !== clean[mk]) {
-          writeMonthlyGoalDoc(uid, mk, clean[mk] || '').catch((e) => console.warn('Save monthlyGoal:', e));
+          trackWrite(writeMonthlyGoalDoc(uid, mk, clean[mk] || '')).catch((e) => console.warn('Save monthlyGoal:', e));
         }
       });
     }
     cache.monthlyAiGoals = clean;
   }
 
+  function upsertTransaction(tx) {
+    const uid = currentUser?.uid;
+    const norm = normalizeTx(tx);
+    const idx = cache.transactions.findIndex((t) => t.syncId === norm.syncId);
+    if (idx >= 0) cache.transactions[idx] = norm;
+    else cache.transactions.unshift(norm);
+    if (uid) trackWrite(writeTxDoc(uid, norm)).catch((e) => console.warn('Upsert tx:', e));
+    return norm;
+  }
+
+  function softDeleteTransaction(tx) {
+    const uid = currentUser?.uid;
+    const deleted = normalizeTx({ ...tx, deletedAt: Date.now(), updatedAt: Date.now() });
+    cache.transactions = cache.transactions.filter((t) => t.syncId !== deleted.syncId);
+    if (uid) trackWrite(writeTxDoc(uid, deleted)).catch((e) => console.warn('Soft delete tx:', e));
+  }
+
+  function softDeleteRule(rule) {
+    const uid = currentUser?.uid;
+    const deleted = normalizeRule({ ...rule, deletedAt: Date.now(), updatedAt: Date.now() });
+    cache.recurringRules = cache.recurringRules.filter((r) => r.syncId !== deleted.syncId);
+    if (uid) trackWrite(writeRuleDoc(uid, deleted)).catch((e) => console.warn('Soft delete rule:', e));
+  }
+
+  function softDeleteGoal(goal) {
+    const uid = currentUser?.uid;
+    const deleted = normalizeGoal({ ...goal, deletedAt: Date.now(), updatedAt: Date.now() });
+    cache.savingsGoals = cache.savingsGoals.filter((g) => g.syncId !== deleted.syncId);
+    if (uid) trackWrite(writeGoalDoc(uid, deleted)).catch((e) => console.warn('Soft delete goal:', e));
+  }
+
   function savePreferences(prefs) {
     cache.prefs = normalizePrefs(prefs);
     if (currentUser?.uid) {
-      writePreferencesDoc(currentUser.uid, cache.prefs).catch((e) => console.warn('Save prefs:', e));
+      trackWrite(writePreferencesDoc(currentUser.uid, cache.prefs)).catch((e) => console.warn('Save prefs:', e));
     }
   }
 
   function saveGeminiKey(key) {
     cache.geminiKey = String(key || '').trim();
     if (currentUser?.uid) {
-      writeAiConfigDoc(currentUser.uid, cache.geminiKey).catch((e) => console.warn('Save AI config:', e));
+      trackWrite(writeAiConfigDoc(currentUser.uid, cache.geminiKey)).catch((e) => console.warn('Save AI config:', e));
     }
   }
 
@@ -956,7 +1091,7 @@ window.SmartStorage = (() => {
       for (let i = 0; i < docs.length; i += 400) {
         const batch = fb.writeBatch(fb.db);
         docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
-        await batch.commit();
+        await trackWrite(batch.commit());
       }
     }
     cache.remoteTxIds.clear();
@@ -969,6 +1104,7 @@ window.SmartStorage = (() => {
   return {
     DEFAULT_PREFS,
     init,
+    getSyncStatus,
     verifyAccessPin,
     registerWithNamePassword,
     loginWithNamePassword,
@@ -981,10 +1117,14 @@ window.SmartStorage = (() => {
     processDueRecurringRules,
     getTransactions: () => [...cache.transactions],
     saveTransactions,
+    upsertTransaction,
+    softDeleteTransaction,
     getRecurringRules: () => [...cache.recurringRules],
     saveRecurringRules,
+    softDeleteRule,
     getSavingsGoals: () => [...cache.savingsGoals],
     saveSavingsGoals,
+    softDeleteGoal,
     getMonthlyAiGoals: () => ({ ...cache.monthlyAiGoals }),
     saveMonthlyAiGoals,
     getBudgets: () => ({ ...cache.budgets }),

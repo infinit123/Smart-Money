@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-money-pwa-v6';
+const CACHE_NAME = 'smart-money-pwa-v7';
 const APP_SHELL = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const APP_SHELL = [
   './charts.js',
   './ai.js',
   './theme.js',
+  './analytics.js',
   './app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',

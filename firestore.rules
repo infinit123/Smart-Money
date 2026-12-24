@@ -115,6 +115,12 @@ service cloud.firestore {
         isValidNumber(data.glassIntensity, 0.2, 1.0) &&
         (!('effectsEnabled' in data) || data.effectsEnabled is bool) &&
         (!('soundsEnabled' in data) || data.soundsEnabled is bool) &&
+        (!('voucherCardStyle' in data) || (data.voucherCardStyle is string && data.voucherCardStyle.size() >= 1 && data.voucherCardStyle.size() <= 30)) &&
+        (!('voucherCustomHex' in data) || (data.voucherCustomHex is string && data.voucherCustomHex.size() <= 16)) &&
+        (!('voucherDefaultValue' in data) || isValidNumber(data.voucherDefaultValue, 1, 10000)) &&
+        (!('voucherDefaultDays' in data) || (data.voucherDefaultDays is int && data.voucherDefaultDays >= 1 && data.voucherDefaultDays <= 31)) &&
+        (!('voucherLoadDay' in data) || (data.voucherLoadDay is int && data.voucherLoadDay >= 1 && data.voucherLoadDay <= 31)) &&
+        (!('voucherMonthlyTarget' in data) || isValidNumber(data.voucherMonthlyTarget, 0, 1000000)) &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -236,7 +242,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) && (
         (docId == 'preferences' &&
           incoming().keys().hasAll(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'voucherCardStyle', 'voucherCustomHex', 'voucherDefaultValue', 'voucherDefaultDays', 'voucherLoadDay', 'voucherMonthlyTarget', 'createdAt', 'updatedAt']) &&
           isValidPreferences(incoming(), userId)) ||
         (docId == 'profile' &&
           incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
@@ -252,7 +258,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt && (
         (docId == 'preferences' &&
           isValidPreferences(incoming(), userId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'updatedAt'])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'voucherCardStyle', 'voucherCustomHex', 'voucherDefaultValue', 'voucherDefaultDays', 'voucherLoadDay', 'voucherMonthlyTarget', 'updatedAt'])) ||
         (docId == 'profile' &&
           isValidProfile(incoming(), userId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||

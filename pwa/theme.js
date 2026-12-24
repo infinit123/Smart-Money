@@ -39,6 +39,15 @@ window.SmartTheme = (() => {
     match: { label: 'Sync Accent', start: '#042D20', mid: '#084C36', end: '#0F7354', accent: '#EAC26E', shimmer: '#6EF2BE' },
   };
 
+  const VOUCHER_STYLES = {
+    amber: { label: 'Chihlimbar', start: '#633B07', mid: '#B57618', end: '#3E2707', accent: '#FFD885' },
+    emerald: { label: 'Emerald', start: '#053224', mid: '#0B6B4D', end: '#052218', accent: '#6EF2BE' },
+    sapphire: { label: 'Safir', start: '#0B214A', mid: '#1E5EB8', end: '#081833', accent: '#91D5FF' },
+    ruby: { label: 'Rubin', start: '#450A1B', mid: '#A8234D', end: '#2A0611', accent: '#FFC1CE' },
+    copper: { label: 'Cupru', start: '#422010', mid: '#AA542E', end: '#28130A', accent: '#F5C9A8' },
+    obsidian: { label: 'Obsidian', start: '#12171A', mid: '#2B353B', end: '#0C1012', accent: '#C8D6DE' },
+  };
+
   const ICONS = {
     home: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10"/></svg>',
     receipt: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h16v18l-3-2-2.5 2L12 19l-2.5 2L7 19l-3 2V3z"/><path d="M8 8h8M8 12h6"/></svg>',
@@ -60,6 +69,14 @@ window.SmartTheme = (() => {
     trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
     refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
     calendar: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+    filter: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
+    download: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 20h14"/></svg>',
+    copy: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    undo: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h10a5 5 0 0 1 0 10H9"/><path d="m7 6-4 4 4 4"/></svg>',
+    cloud: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>',
+    cloudOff: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20M5.78 5.78A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.54-.27M17.5 10c-.21 0-.42.02-.62.05A7 7 0 0 0 10 5"/></svg>',
+    check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>',
+    zap: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
   };
 
   function esc(str) {
@@ -119,6 +136,14 @@ window.SmartTheme = (() => {
     return HERO_STYLES[prefs.heroCardStyle] || HERO_STYLES.emerald;
   }
 
+  function resolveVoucherStyle(prefs) {
+    if (prefs.voucherCardStyle === 'custom') {
+      const m = buildMetallicHeroFromHex(prefs.voucherCustomHex || '#B57618', 'Personalizat');
+      return { label: m.label, start: m.start, mid: m.mid, end: m.end, accent: m.accent };
+    }
+    return VOUCHER_STYLES[prefs.voucherCardStyle] || VOUCHER_STYLES.amber;
+  }
+
   function isLightColor(hex) {
     const { r, g, b } = hexToRgb(hex);
     const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
@@ -146,6 +171,7 @@ window.SmartTheme = (() => {
     const onPrimary = isLightColor(primary) ? '#0E1412' : '#FFFFFF';
     const gold = prefs.accentPalette === 'custom' ? '#EAC26E' : paletteObj.secondary;
     const hero = resolveHeroStyle(prefs, primary, gold);
+    const voucher = resolveVoucherStyle(prefs);
 
     const t = Math.max(0.2, Math.min(1, Number(prefs.glassIntensity) || 0.65));
     root.style.setProperty('--primary', primary);
@@ -157,6 +183,10 @@ window.SmartTheme = (() => {
     root.style.setProperty('--hero-end', hero.end);
     root.style.setProperty('--hero-accent', hero.accent);
     root.style.setProperty('--hero-shimmer', hero.shimmer);
+    root.style.setProperty('--voucher-start', voucher.start);
+    root.style.setProperty('--voucher-mid', voucher.mid);
+    root.style.setProperty('--voucher-end', voucher.end);
+    root.style.setProperty('--voucher-accent', voucher.accent);
 
     if (prefs.liquidGlassEnabled) {
       root.style.setProperty('--card-alpha', (isDark ? lerp(0.86, 0.46, t) : lerp(0.92, 0.58, t)).toFixed(2));
@@ -200,7 +230,7 @@ window.SmartTheme = (() => {
   }
 
   return {
-    MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, ICONS,
-    esc, applyPreferences, buildMetallicHeroFromHex, resolveHeroStyle, formatAmount, formatShortDate, initials, firstName, getCategory,
+    MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, VOUCHER_STYLES, ICONS,
+    esc, applyPreferences, buildMetallicHeroFromHex, resolveHeroStyle, resolveVoucherStyle, formatAmount, formatShortDate, initials, firstName, getCategory,
   };
 })();

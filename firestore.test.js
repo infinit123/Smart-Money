@@ -190,6 +190,12 @@ test("Recurring rules, savings goals, category budgets, and preferences enforce 
       glassIntensity: 0.65,
       effectsEnabled: true,
       soundsEnabled: false,
+      voucherCardStyle: "AMBER",
+      voucherCustomHex: "#B57618",
+      voucherDefaultValue: 40,
+      voucherDefaultDays: 21,
+      voucherLoadDay: 10,
+      voucherMonthlyTarget: 800,
       createdAt: now,
       updatedAt: now,
     })
