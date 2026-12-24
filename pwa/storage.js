@@ -22,6 +22,20 @@ window.SmartStorage = (() => {
     voucherDefaultDays: 21,
     voucherLoadDay: 10,
     voucherMonthlyTarget: 0,
+    themePreset: 'emerald_private',
+    customBgHex: '',
+    customSurfaceHex: '',
+    customGoldHex: '#EAC26E',
+    ambientStyle: 'ORBS',
+    fontStyle: 'MODERN',
+    textScale: 1.0,
+    cornerStyle: 'BALANCED',
+    cardDensity: 'NORMAL',
+    dockStyle: 'CAPSULE',
+    homeCardOrder: 'vouchers,investments,quick_actions,ai_pulse,budget,top_cats,recent',
+    hiddenHomeCards: '',
+    snowEnabled: true,
+    snowIntensity: 'MEDIUM',
   };
 
   const DEFAULT_INVESTMENT_PROFILE = {
@@ -245,24 +259,48 @@ window.SmartStorage = (() => {
   function normalizePrefs(raw = {}) {
     const p = { ...DEFAULT_PREFS, ...raw };
     const mode = String(p.themeMode || 'dark').toLowerCase();
+    const ambient = String(p.ambientStyle || 'ORBS').toUpperCase();
+    const font = String(p.fontStyle || 'MODERN').toUpperCase();
+    const corner = String(p.cornerStyle || 'BALANCED').toUpperCase();
+    const density = String(p.cardDensity || 'NORMAL').toUpperCase();
+    const dock = String(p.dockStyle || 'CAPSULE').toUpperCase();
+    const snowInt = String(p.snowIntensity || 'MEDIUM').toUpperCase();
+    const cleanHex = (val, fallback = '') => {
+      const s = String(val || '').trim();
+      return /^#[0-9A-Fa-f]{6}$/.test(s) ? s.toUpperCase() : fallback;
+    };
     return {
       monthlyBudget: clampNum(p.monthlyBudget, 0, 100000000, 4000),
       currency: String(p.currency || 'RON').trim().slice(0, 10) || 'RON',
       themeMode: ['system', 'light', 'dark'].includes(mode) ? mode : 'dark',
       accentPalette: String(p.accentPalette || 'emerald').toLowerCase().slice(0, 30) || 'emerald',
-      customAccentHex: String(p.customAccentHex || DEFAULT_PREFS.customAccentHex).slice(0, 16),
+      customAccentHex: cleanHex(p.customAccentHex, DEFAULT_PREFS.customAccentHex),
       heroCardStyle: String(p.heroCardStyle || 'emerald').toLowerCase().slice(0, 30) || 'emerald',
-      customHeroHex: String(p.customHeroHex || DEFAULT_PREFS.customHeroHex).slice(0, 16),
+      customHeroHex: cleanHex(p.customHeroHex, DEFAULT_PREFS.customHeroHex),
       liquidGlassEnabled: Boolean(p.liquidGlassEnabled),
       glassIntensity: clampNum(p.glassIntensity, 0.2, 1.0, 0.65),
       effectsEnabled: p.effectsEnabled !== false,
       soundsEnabled: p.soundsEnabled !== false,
       voucherCardStyle: String(p.voucherCardStyle || 'amber').toLowerCase().slice(0, 30) || 'amber',
-      voucherCustomHex: String(p.voucherCustomHex || DEFAULT_PREFS.voucherCustomHex).slice(0, 16),
+      voucherCustomHex: cleanHex(p.voucherCustomHex, DEFAULT_PREFS.voucherCustomHex),
       voucherDefaultValue: clampNum(p.voucherDefaultValue, 1, 10000, 40),
       voucherDefaultDays: Math.round(clampNum(p.voucherDefaultDays, 1, 31, 21)),
       voucherLoadDay: Math.round(clampNum(p.voucherLoadDay, 1, 31, 10)),
       voucherMonthlyTarget: clampNum(p.voucherMonthlyTarget, 0, 1000000, 0),
+      themePreset: String(p.themePreset || 'emerald_private').trim().slice(0, 32) || 'emerald_private',
+      customBgHex: cleanHex(p.customBgHex, ''),
+      customSurfaceHex: cleanHex(p.customSurfaceHex, ''),
+      customGoldHex: cleanHex(p.customGoldHex, DEFAULT_PREFS.customGoldHex),
+      ambientStyle: ['ORBS', 'AURORA', 'MESH', 'CLEAN'].includes(ambient) ? ambient : 'ORBS',
+      fontStyle: ['MODERN', 'IOS', 'EDITORIAL', 'TECH'].includes(font) ? font : 'MODERN',
+      textScale: Number(clampNum(p.textScale, 0.85, 1.25, 1.0).toFixed(2)),
+      cornerStyle: ['SHARP', 'BALANCED', 'PILL'].includes(corner) ? corner : 'BALANCED',
+      cardDensity: ['COMPACT', 'NORMAL', 'RELAXED'].includes(density) ? density : 'NORMAL',
+      dockStyle: ['CAPSULE', 'CLASSIC'].includes(dock) ? dock : 'CAPSULE',
+      homeCardOrder: String(p.homeCardOrder ?? DEFAULT_PREFS.homeCardOrder).trim().slice(0, 200),
+      hiddenHomeCards: String(p.hiddenHomeCards ?? '').trim().slice(0, 200),
+      snowEnabled: p.snowEnabled !== false,
+      snowIntensity: ['LIGHT', 'MEDIUM', 'HEAVY'].includes(snowInt) ? snowInt : 'MEDIUM',
     };
   }
 
@@ -505,6 +543,20 @@ window.SmartStorage = (() => {
       voucherDefaultDays: norm.voucherDefaultDays,
       voucherLoadDay: norm.voucherLoadDay,
       voucherMonthlyTarget: norm.voucherMonthlyTarget,
+      themePreset: String(norm.themePreset || 'emerald_private').slice(0, 32) || 'emerald_private',
+      customBgHex: String(norm.customBgHex || '').slice(0, 16),
+      customSurfaceHex: String(norm.customSurfaceHex || '').slice(0, 16),
+      customGoldHex: String(norm.customGoldHex || DEFAULT_PREFS.customGoldHex).slice(0, 16),
+      ambientStyle: norm.ambientStyle,
+      fontStyle: norm.fontStyle,
+      textScale: norm.textScale,
+      cornerStyle: norm.cornerStyle,
+      cardDensity: norm.cardDensity,
+      dockStyle: norm.dockStyle,
+      homeCardOrder: String(norm.homeCardOrder || '').slice(0, 200),
+      hiddenHomeCards: String(norm.hiddenHomeCards || '').slice(0, 200),
+      snowEnabled: norm.snowEnabled,
+      snowIntensity: norm.snowIntensity,
       updatedAt: fb.serverTimestamp(),
     };
     if (cache.remoteSettingIds.has('preferences')) {
@@ -1241,6 +1293,7 @@ window.SmartStorage = (() => {
           themeMode: String(prefs.themeMode || 'dark').toUpperCase(),
           accentPalette: String(prefs.accentPalette || 'emerald').toUpperCase(),
           heroCardStyle: String(prefs.heroCardStyle || 'emerald').toUpperCase(),
+          voucherCardStyle: String(prefs.voucherCardStyle || 'amber').toUpperCase(),
         },
       }, null, 2);
     },

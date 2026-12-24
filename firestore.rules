@@ -121,6 +121,20 @@ service cloud.firestore {
         (!('voucherDefaultDays' in data) || (data.voucherDefaultDays is int && data.voucherDefaultDays >= 1 && data.voucherDefaultDays <= 31)) &&
         (!('voucherLoadDay' in data) || (data.voucherLoadDay is int && data.voucherLoadDay >= 1 && data.voucherLoadDay <= 31)) &&
         (!('voucherMonthlyTarget' in data) || isValidNumber(data.voucherMonthlyTarget, 0, 1000000)) &&
+        (!('themePreset' in data) || (data.themePreset is string && data.themePreset.size() >= 1 && data.themePreset.size() <= 32)) &&
+        (!('customBgHex' in data) || (data.customBgHex is string && data.customBgHex.size() <= 16)) &&
+        (!('customSurfaceHex' in data) || (data.customSurfaceHex is string && data.customSurfaceHex.size() <= 16)) &&
+        (!('customGoldHex' in data) || (data.customGoldHex is string && data.customGoldHex.size() <= 16)) &&
+        (!('ambientStyle' in data) || data.ambientStyle in ['ORBS', 'AURORA', 'MESH', 'CLEAN']) &&
+        (!('fontStyle' in data) || data.fontStyle in ['MODERN', 'IOS', 'EDITORIAL', 'TECH']) &&
+        (!('textScale' in data) || isValidNumber(data.textScale, 0.85, 1.25)) &&
+        (!('cornerStyle' in data) || data.cornerStyle in ['SHARP', 'BALANCED', 'PILL']) &&
+        (!('cardDensity' in data) || data.cardDensity in ['COMPACT', 'NORMAL', 'RELAXED']) &&
+        (!('dockStyle' in data) || data.dockStyle in ['CAPSULE', 'CLASSIC']) &&
+        (!('homeCardOrder' in data) || (data.homeCardOrder is string && data.homeCardOrder.size() <= 200)) &&
+        (!('hiddenHomeCards' in data) || (data.hiddenHomeCards is string && data.hiddenHomeCards.size() <= 200)) &&
+        (!('snowEnabled' in data) || data.snowEnabled is bool) &&
+        (!('snowIntensity' in data) || data.snowIntensity in ['LIGHT', 'MEDIUM', 'HEAVY']) &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -261,7 +275,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) && (
         (docId == 'preferences' &&
           incoming().keys().hasAll(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'voucherCardStyle', 'voucherCustomHex', 'voucherDefaultValue', 'voucherDefaultDays', 'voucherLoadDay', 'voucherMonthlyTarget', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'voucherCardStyle', 'voucherCustomHex', 'voucherDefaultValue', 'voucherDefaultDays', 'voucherLoadDay', 'voucherMonthlyTarget', 'themePreset', 'customBgHex', 'customSurfaceHex', 'customGoldHex', 'ambientStyle', 'fontStyle', 'textScale', 'cornerStyle', 'cardDensity', 'dockStyle', 'homeCardOrder', 'hiddenHomeCards', 'snowEnabled', 'snowIntensity', 'createdAt', 'updatedAt']) &&
           isValidPreferences(incoming(), userId)) ||
         (docId == 'profile' &&
           incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
@@ -281,7 +295,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt && (
         (docId == 'preferences' &&
           isValidPreferences(incoming(), userId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'voucherCardStyle', 'voucherCustomHex', 'voucherDefaultValue', 'voucherDefaultDays', 'voucherLoadDay', 'voucherMonthlyTarget', 'updatedAt'])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'customAccentHex', 'heroCardStyle', 'customHeroHex', 'liquidGlassEnabled', 'glassIntensity', 'effectsEnabled', 'soundsEnabled', 'voucherCardStyle', 'voucherCustomHex', 'voucherDefaultValue', 'voucherDefaultDays', 'voucherLoadDay', 'voucherMonthlyTarget', 'themePreset', 'customBgHex', 'customSurfaceHex', 'customGoldHex', 'ambientStyle', 'fontStyle', 'textScale', 'cornerStyle', 'cardDensity', 'dockStyle', 'homeCardOrder', 'hiddenHomeCards', 'snowEnabled', 'snowIntensity', 'updatedAt'])) ||
         (docId == 'profile' &&
           isValidProfile(incoming(), userId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||

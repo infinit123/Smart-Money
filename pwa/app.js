@@ -1,13 +1,14 @@
 /* Smart Money PWA Controller — native-feeling offline-first personal finance app
    Includes: Unified Backup v2, Meal Vouchers wallet, Smart Capture (Receipt/CSV/Voice), Recurring & Goals */
 (() => {
-  const { MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, VOUCHER_STYLES, ICONS, esc, applyPreferences, resolveHeroStyle, resolveVoucherStyle, formatAmount, formatShortDate, initials, firstName, getCategory } = window.SmartTheme;
+  const { MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, VOUCHER_STYLES, ICONS, esc, applyPreferences, resolveHeroStyle, resolveVoucherStyle, parseHomeCardLayout, formatAmount, formatShortDate, initials, firstName, getCategory } = window.SmartTheme;
   const Store = window.SmartStorage;
   const Charts = window.SmartCharts;
   const AI = window.SmartAI;
   const Analytics = window.SmartAnalytics;
   const Inv = window.SmartInvestments;
   const InvUI = window.SmartInvestmentsUI;
+  const PersonalizeUI = window.SmartPersonalizeUI;
 
   const now = new Date();
   const state = {
@@ -857,6 +858,102 @@
     state.monthAnim = '';
     state.balanceAnim = false;
 
+    const layout = parseHomeCardLayout(state.prefs.homeCardOrder, state.prefs.hiddenHomeCards);
+    const vouchersBlockHtml = `
+      <button type="button" class="voucher-entry-card glass-surface fx-card-in" id="openVouchersCardBtn" style="--stagger:1;">
+        <span class="voucher-icon-box">🍽️</span>
+        <div style="flex:1;min-width:0;">
+          <strong style="font-size:14.5px;display:block;">Bonuri de masă</strong>
+          <span class="muted">${vp.balance > 0 ? `≈ ${formatAmount(vp.safeDailyVoucher, snap.currency)}/zi • ${vp.daysUntilLoad} zile` : 'Portofel separat de salariu'}</span>
+        </div>
+        <div style="text-align:right;">
+          <strong class="tabular-nums" style="color:var(--voucher-accent);font-size:14.5px;">${state.balanceHidden ? '••••' : formatAmount(snap.voucherBalance, snap.currency)}</strong>
+          <div style="font-size:11px;color:var(--voucher-accent);">Deschide ›</div>
+        </div>
+      </button>`;
+
+    const investmentsBlockHtml = (() => {
+      const invHealth = Inv ? Inv.computeFinancialHealth(activeTransactions(), state.savingsGoals, state.prefs, state.investmentProfile) : null;
+      if (!invHealth) return '';
+      const invMonthly = invHealth.effectiveMonthly;
+      return `
+      <button type="button" class="invest-entry-card fx-card-in" id="openInvestmentsCardBtn" style="--stagger:1.5;">
+        <span class="invest-entry-icon">${ICONS.trendingUp}</span>
+        <div style="flex:1;min-width:0;">
+          <strong style="font-size:14.5px;display:block;">Strategist Investiții AI</strong>
+          <span style="font-size:11.5px;opacity:0.8;">Plan termen scurt, lung &amp; non-trading • Scor ${invHealth.readinessScore}</span>
+        </div>
+        <div style="text-align:right;">
+          <strong class="tabular-nums" style="color:#EAC26E;font-size:14px;">${state.balanceHidden ? '••••' : `${formatAmount(invMonthly, snap.currency)}/l`}</strong>
+          <div style="font-size:11px;color:#EAC26E;">Plan ›</div>
+        </div>
+      </button>`;
+    })();
+
+    const quickActionsBlockHtml = `
+      <div class="quick-actions fx-card-in" style="--stagger:2;">
+        <button type="button" class="quick-orb-btn" data-add-type="EXPENSE"><span class="orb-circle exp">${ICONS.arrowUp}</span><span class="quick-orb-label">Cheltuială</span></button>
+        <button type="button" class="quick-orb-btn" data-add-type="INCOME"><span class="orb-circle inc">${ICONS.arrowDown}</span><span class="quick-orb-label">Venit</span></button>
+        <button type="button" class="quick-orb-btn" data-go-stats="1"><span class="orb-circle pri">${ICONS.chart}</span><span class="quick-orb-label">Analize</span></button>
+        <button type="button" class="quick-orb-btn" data-go-advisor="1"><span class="orb-circle gold">${ICONS.sparkle}</span><span class="quick-orb-label">Întreabă AI</span></button>
+      </div>`;
+
+    const aiPulseBlockHtml = `
+      <button type="button" class="card glass-surface fx-card-in" data-go-advisor="1" style="--stagger:3;text-align:left;display:flex;flex-direction:column;gap:10px;border-color:rgba(234,194,110,0.35);">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:14px;display:inline-flex;align-items:center;gap:6px;color:var(--gold);">${ICONS.sparkle}<span style="color:var(--text);">Gemini AI • Puls financiar</span></strong>
+          <span class="live-badge"><i class="live-dot"></i>Live</span>
+        </div>
+        ${aiSummaryHtml}
+      </button>`;
+
+    const budgetBlockHtml = `
+      <div class="card glass-surface fx-card-in" style="--stagger:4;display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <strong style="font-size:14px;">Buget lunar</strong>
+            <div class="muted" style="${exceeded ? 'color:var(--expense);' : ''}">${exceeded ? `Depășit cu ${formatAmount(snap.expenses - snap.monthlyBudget, snap.currency)}` : `${formatAmount(Math.max(0, snap.monthlyBudget - snap.expenses), snap.currency)} disponibili`}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${!exceeded ? `<span class="chip tabular-nums" style="min-height:28px;padding:3px 9px;font-size:11px;background:var(--primary-soft);color:var(--primary);border:none;">≈ ${formatAmount(snap.dailyAllowance, snap.currency)}/zi</span>` : ''}
+            <button type="button" class="icon-btn-sm" id="editBudgetBtn" aria-label="Editează bugetul">${ICONS.edit}</button>
+          </div>
+        </div>
+        <div class="progress-track"><div class="progress-fill ${barClass}" style="width:${pct}%;"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;">
+          <strong class="tabular-nums" style="color:${exceeded ? 'var(--expense)' : 'var(--primary)'};">${formatAmount(snap.expenses, snap.currency)} (${pct}%)</strong>
+          <span class="muted tabular-nums">din ${formatAmount(snap.monthlyBudget, snap.currency)}</span>
+        </div>
+      </div>`;
+
+    const recentBlockHtml = `
+      <div class="section-header">
+        <h2 class="section-title">Activitate recentă</h2>
+        ${activeTransactions().length ? '<button type="button" class="link-btn" id="seeAllTxBtn">Tot istoricul</button>' : ''}
+      </div>
+      ${snap.monthTx.length ? `<div class="card glass-surface ledger-card fx-card-in" style="--stagger:5;">${snap.monthTx.slice(0, 5).map(txRowHtml).join('')}</div>` : `
+        <div class="card glass-surface empty-state fx-card-in" style="--stagger:5;">
+          <img src="./assets/empty-wallet.jpg" alt="Portofel Smart Money" />
+          <h3 style="font-size:16px;">Portofoliul tău e pregătit</h3>
+          <p class="muted" style="max-width:290px;">Înregistrează primul venit sau cheltuială. Datele se salvează în Firebase.</p>
+          <button type="button" class="btn-primary" data-add-type="EXPENSE" style="width:auto;padding:0 22px;min-height:46px;margin-top:4px;">+ Adaugă prima tranzacție</button>
+        </div>`}`;
+
+    const homeBlocks = {
+      vouchers: vouchersBlockHtml,
+      investments: investmentsBlockHtml,
+      quick_actions: quickActionsBlockHtml,
+      ai_pulse: aiPulseBlockHtml,
+      budget: budgetBlockHtml,
+      top_cats: catStrip,
+      recent: recentBlockHtml,
+    };
+
+    const orderedSectionsHtml = layout.order
+      .filter((id) => !layout.hidden.has(id))
+      .map((id) => homeBlocks[id] || '')
+      .join('');
+
     $('tab-dashboard').innerHTML = `
       <header class="exec-header">
         <div class="exec-user">
@@ -866,8 +963,9 @@
             ${renderSyncPillHtml()}
           </div>
         </div>
-        <div class="header-actions">
-          <button type="button" class="icon-circle-btn glass-surface accent" id="openPersonalizationBtn" aria-label="Personalizare">${ICONS.palette}</button>
+        <div class="header-actions" style="gap:6px;">
+          <button type="button" class="icon-circle-btn glass-surface snow-quick-btn ${state.prefs.snowEnabled !== false ? 'active' : ''}" id="quickSnowBtn" aria-label="Ninsoare de iarnă">${ICONS.snowflake}</button>
+          <button type="button" class="icon-circle-btn glass-surface accent" id="openPersonalizationBtn" aria-label="Personalizare și teme">${ICONS.palette}</button>
           <button type="button" class="icon-circle-btn glass-surface" id="openSettingsBtn" aria-label="Setări">${ICONS.sliders}</button>
         </div>
       </header>
@@ -885,7 +983,10 @@
             <span>Sold disponibil (Salariu)</span>
             <button type="button" class="hero-eye-btn" id="toggleBalanceBtn" aria-label="Ascunde soldul">${state.balanceHidden ? ICONS.eyeOff : ICONS.eye}</button>
           </div>
-          <span class="hero-badge tabular-nums">${snap.savingsRate}% economisit</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="hero-badge" id="quickThemeChipBtn" aria-label="Schimbă tema rapid">🎨 Teme</button>
+            <span class="hero-badge tabular-nums">${snap.savingsRate}% economisit</span>
+          </div>
         </div>
         <div class="hero-balance tabular-nums ${balAnimClass}">${state.balanceHidden ? `•••••• ${snap.currency}` : formatAmount(snap.balance, snap.currency)}</div>
         ${!state.balanceHidden ? heroDelta : ''}
@@ -901,95 +1002,37 @@
         </div>
       </section>
 
-      <button type="button" class="voucher-entry-card glass-surface fx-card-in" id="openVouchersCardBtn" style="--stagger:1;">
-        <span class="voucher-icon-box">🍽️</span>
-        <div style="flex:1;min-width:0;">
-          <strong style="font-size:14.5px;display:block;">Bonuri de masă</strong>
-          <span class="muted">${vp.balance > 0 ? `≈ ${formatAmount(vp.safeDailyVoucher, snap.currency)}/zi • ${vp.daysUntilLoad} zile` : 'Portofel separat de salariu'}</span>
-        </div>
-        <div style="text-align:right;">
-          <strong class="tabular-nums" style="color:var(--voucher-accent);font-size:14.5px;">${state.balanceHidden ? '••••' : formatAmount(snap.voucherBalance, snap.currency)}</strong>
-          <div style="font-size:11px;color:var(--voucher-accent);">Deschide ›</div>
-        </div>
-      </button>
-
-      ${(() => {
-        const invHealth = Inv ? Inv.computeFinancialHealth(activeTransactions(), state.savingsGoals, state.prefs, state.investmentProfile) : null;
-        if (!invHealth) return '';
-        const invMonthly = invHealth.effectiveMonthly;
-        return `
-      <button type="button" class="invest-entry-card fx-card-in" id="openInvestmentsCardBtn" style="--stagger:1.5;">
-        <span class="invest-entry-icon">${ICONS.trendingUp}</span>
-        <div style="flex:1;min-width:0;">
-          <strong style="font-size:14.5px;display:block;">Strategist Investiții AI</strong>
-          <span style="font-size:11.5px;opacity:0.8;">Plan termen scurt, lung &amp; non-trading • Scor ${invHealth.readinessScore}</span>
-        </div>
-        <div style="text-align:right;">
-          <strong class="tabular-nums" style="color:#EAC26E;font-size:14px;">${state.balanceHidden ? '••••' : `${formatAmount(invMonthly, snap.currency)}/l`}</strong>
-          <div style="font-size:11px;color:#EAC26E;">Plan ›</div>
-        </div>
-      </button>`;
-      })()}
-
       ${reminderHtml}
       ${voucherAlertHtml}
-
-      <div class="quick-actions fx-card-in" style="--stagger:2;">
-        <button type="button" class="quick-orb-btn" data-add-type="EXPENSE"><span class="orb-circle exp">${ICONS.arrowUp}</span><span class="quick-orb-label">Cheltuială</span></button>
-        <button type="button" class="quick-orb-btn" data-add-type="INCOME"><span class="orb-circle inc">${ICONS.arrowDown}</span><span class="quick-orb-label">Venit</span></button>
-        <button type="button" class="quick-orb-btn" data-go-stats="1"><span class="orb-circle pri">${ICONS.chart}</span><span class="quick-orb-label">Analize</span></button>
-        <button type="button" class="quick-orb-btn" data-go-advisor="1"><span class="orb-circle gold">${ICONS.sparkle}</span><span class="quick-orb-label">Întreabă AI</span></button>
-      </div>
-
-      <button type="button" class="card glass-surface fx-card-in" data-go-advisor="1" style="--stagger:3;text-align:left;display:flex;flex-direction:column;gap:10px;border-color:rgba(234,194,110,0.35);">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-size:14px;display:inline-flex;align-items:center;gap:6px;color:var(--gold);">${ICONS.sparkle}<span style="color:var(--text);">Gemini AI • Puls financiar</span></strong>
-          <span class="live-badge"><i class="live-dot"></i>Live</span>
-        </div>
-        ${aiSummaryHtml}
-      </button>
-
-      <div class="card glass-surface fx-card-in" style="--stagger:4;display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-          <div>
-            <strong style="font-size:14px;">Buget lunar</strong>
-            <div class="muted" style="${exceeded ? 'color:var(--expense);' : ''}">${exceeded ? `Depășit cu ${formatAmount(snap.expenses - snap.monthlyBudget, snap.currency)}` : `${formatAmount(Math.max(0, snap.monthlyBudget - snap.expenses), snap.currency)} disponibili`}</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            ${!exceeded ? `<span class="chip tabular-nums" style="min-height:28px;padding:3px 9px;font-size:11px;background:var(--primary-soft);color:var(--primary);border:none;">≈ ${formatAmount(snap.dailyAllowance, snap.currency)}/zi</span>` : ''}
-            <button type="button" class="icon-btn-sm" id="editBudgetBtn" aria-label="Editează bugetul">${ICONS.edit}</button>
-          </div>
-        </div>
-        <div class="progress-track"><div class="progress-fill ${barClass}" style="width:${pct}%;"></div></div>
-        <div style="display:flex;justify-content:space-between;font-size:12px;">
-          <strong class="tabular-nums" style="color:${exceeded ? 'var(--expense)' : 'var(--primary)'};">${formatAmount(snap.expenses, snap.currency)} (${pct}%)</strong>
-          <span class="muted tabular-nums">din ${formatAmount(snap.monthlyBudget, snap.currency)}</span>
-        </div>
-      </div>
-
-      ${catStrip}
-
-      <div class="section-header">
-        <h2 class="section-title">Activitate recentă</h2>
-        ${activeTransactions().length ? '<button type="button" class="link-btn" id="seeAllTxBtn">Tot istoricul</button>' : ''}
-      </div>
-
-      ${snap.monthTx.length ? `<div class="card glass-surface ledger-card fx-card-in" style="--stagger:5;">${snap.monthTx.slice(0, 5).map(txRowHtml).join('')}</div>` : `
-        <div class="card glass-surface empty-state fx-card-in" style="--stagger:5;">
-          <img src="./assets/empty-wallet.jpg" alt="Portofel Smart Money" />
-          <h3 style="font-size:16px;">Portofoliul tău e pregătit</h3>
-          <p class="muted" style="max-width:290px;">Înregistrează primul venit sau cheltuială. Datele se salvează în Firebase.</p>
-          <button type="button" class="btn-primary" data-add-type="EXPENSE" style="width:auto;padding:0 22px;min-height:46px;margin-top:4px;">+ Adaugă prima tranzacție</button>
-        </div>`}`;
+      ${orderedSectionsHtml}`;
 
     if ($('syncStatusPill')) $('syncStatusPill').onclick = () => { playFxSound('tap'); openSyncStatusModal(); };
     if ($('dashVoucherAlertBtn')) $('dashVoucherAlertBtn').onclick = () => { playFxSound('switch'); state.showVouchers = true; renderMain(); };
-    $('openPersonalizationBtn').onclick = () => { playFxSound('tap'); state.showPersonalization = true; renderMain(); };
-    $('openSettingsBtn').onclick = () => { playFxSound('tap'); openSettingsModal(); };
-    $('openVouchersCardBtn').onclick = () => { playFxSound('switch'); state.showVouchers = true; renderMain(); };
-    if ($('openInvestmentsCardBtn')) $('openInvestmentsCardBtn').onclick = () => { playFxSound('switch'); state.showInvestments = true; renderMain(); };
+    if ($('quickSnowBtn')) {
+      $('quickSnowBtn').onclick = () => {
+        const nextSnow = state.prefs.snowEnabled === false;
+        state.prefs = { ...state.prefs, snowEnabled: nextSnow };
+        Store.savePreferences(state.prefs);
+        applyPreferences(state.prefs);
+        haptic(8);
+        playFxSound('switch');
+        toast(nextSnow ? 'Ninsoare pornită ❄️' : 'Ninsoare oprită');
+        renderMain();
+      };
+    }
+    if ($('quickThemeChipBtn') && PersonalizeUI) {
+      $('quickThemeChipBtn').onclick = () => {
+        haptic(6);
+        playFxSound('tap');
+        PersonalizeUI.openQuickThemeSheet({ state, Store, openModal, closeModal, renderMain, toast, playFxSound, haptic });
+      };
+    }
+    $('openPersonalizationBtn').onclick = () => { haptic(6); playFxSound('tap'); state.showPersonalization = true; renderMain(); };
+    $('openSettingsBtn').onclick = () => { haptic(6); playFxSound('tap'); openSettingsModal(); };
+    if ($('openVouchersCardBtn')) $('openVouchersCardBtn').onclick = () => { haptic(6); playFxSound('switch'); state.showVouchers = true; renderMain(); };
+    if ($('openInvestmentsCardBtn')) $('openInvestmentsCardBtn').onclick = () => { haptic(6); playFxSound('switch'); state.showInvestments = true; renderMain(); };
     $('toggleBalanceBtn').onclick = () => { state.balanceHidden = !state.balanceHidden; state.balanceAnim = true; haptic(6); playFxSound('tap'); renderMain(); };
-    $('editBudgetBtn').onclick = openBudgetModal;
+    if ($('editBudgetBtn')) $('editBudgetBtn').onclick = openBudgetModal;
     if ($('seeAllTxBtn')) $('seeAllTxBtn').onclick = () => switchTab('transactions');
     document.querySelectorAll('[data-drill-cat]').forEach((b) => {
       b.onclick = () => drillDownToCategory(b.dataset.drillCat, 'MAIN');
@@ -2019,144 +2062,17 @@
 
   /* ---------- PERSONALIZATION ---------- */
   function renderPersonalization() {
-    const p = state.prefs;
-    const pct = Math.round(p.glassIntensity * 100);
-    const label = p.glassIntensity < 0.45 ? 'Subtil' : p.glassIntensity < 0.78 ? 'Echilibrat' : 'Intens';
-    const rootStyles = getComputedStyle(document.documentElement);
-    const livePrimary = rootStyles.getPropertyValue('--primary').trim() || '#3ED6A0';
-    const liveGold = rootStyles.getPropertyValue('--gold').trim() || '#EAC26E';
-    const activeHero = resolveHeroStyle(p, livePrimary, liveGold);
-
-    $('screen-personalization').innerHTML = `
-      <header class="exec-header">
-        <button type="button" class="icon-circle-btn glass-surface" id="persBackBtn" aria-label="Înapoi">${ICONS.left}</button>
-        <div style="flex:1;"><h1 style="font-size:21px;">Personalizare</h1><div class="exec-sub">Culori, card principal și efecte</div></div>
-        <button type="button" class="icon-circle-btn glass-surface" id="persResetBtn" aria-label="Resetează">${ICONS.refresh}</button>
-      </header>
-
-      <section class="preview-hero fx-card-in" style="position:relative;overflow:hidden;box-shadow:0 16px 34px rgba(0,0,0,0.28);">
-        <div class="hero-sheen-sweep" aria-hidden="true"></div>
-        <div style="position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-size:12px;opacity:0.85;">Previzualizare card principal</span>
-          <span class="hero-badge" id="previewHeroBadge">${esc(activeHero.label)}</span>
-        </div>
-        <div style="position:relative;z-index:1;font-size:26px;font-weight:800;letter-spacing:-0.6px;">${formatAmount(2450, p.currency)}</div>
-        <div style="position:relative;z-index:1;display:flex;gap:14px;margin-top:8px;font-size:11.5px;opacity:0.86;">
-          <span>↗ Venit: ${formatAmount(5200, p.currency)}</span>
-          <span>↙ Cheltuieli: ${formatAmount(2750, p.currency)}</span>
-        </div>
-      </section>
-
-      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:10px;">
-        <strong>Mod vizual</strong>
-        <div class="segmented">
-          ${[['system', 'Sistem'], ['light', 'Luminos'], ['dark', 'Întunecat']].map(([v, l]) => `<button type="button" class="seg-btn ${p.themeMode === v ? 'active' : ''}" data-theme-mode="${v}">${l}</button>`).join('')}
-        </div>
-      </div>
-
-      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
-        <strong>Paletă &amp; Culoare de accent</strong>
-        <div class="swatch-grid">
-          ${PALETTES.map((pl) => `<button type="button" class="swatch-card ${p.accentPalette === pl.id ? 'active' : ''}" data-palette="${pl.id}"><span class="swatch-dot" style="background:linear-gradient(135deg,${pl.dark},${pl.secondary});"></span><span>${pl.label}</span></button>`).join('')}
-        </div>
-        <label class="toggle-row" style="margin-top:4px;">
-          <div><strong style="font-size:13.5px;">Accent liber</strong><div class="muted" id="customAccentHexText">${esc(p.customAccentHex)}</div></div>
-          <input type="color" id="customColorInput" value="${esc(p.customAccentHex)}" style="width:46px;height:38px;border:none;border-radius:10px;background:none;cursor:pointer;" />
-        </label>
-      </div>
-
-      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong>Stil card principal</strong>
-          <span class="muted" style="font-size:11.5px;">Metalic • Dinamic</span>
-        </div>
-        <div class="swatch-grid swatch-grid-4">
-          ${Object.entries(HERO_STYLES).map(([id, h]) => {
-            const swatch = id === 'match' ? resolveHeroStyle({ ...p, heroCardStyle: 'match' }, livePrimary, liveGold) : h;
-            return `<button type="button" class="swatch-card ${p.heroCardStyle === id ? 'active' : ''}" data-hero="${id}"><span class="swatch-dot" style="background:linear-gradient(135deg,${swatch.start},${swatch.mid},${swatch.end});"></span><span>${h.label}</span></button>`;
-          }).join('')}
-        </div>
-        <label class="toggle-row" style="margin-top:2px;">
-          <div><strong style="font-size:13.5px;">Culoare card liberă</strong><div class="muted" id="customHeroHexText">${esc(p.customHeroHex || '#0A5E42')}${p.heroCardStyle === 'custom' ? ' • Activ' : ''}</div></div>
-          <input type="color" id="customHeroColorInput" value="${esc(p.customHeroHex || '#0A5E42')}" style="width:46px;height:38px;border:none;border-radius:10px;background:none;cursor:pointer;" />
-        </label>
-      </div>
-
-      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="toggle-row">
-          <div><strong>Efect Liquid Glass</strong><div class="muted">Reflexii translucide și fundal ambiental</div></div>
-          <label class="switch"><input type="checkbox" id="glassToggle" ${p.liquidGlassEnabled ? 'checked' : ''} /><span class="slider"></span></label>
-        </div>
-        ${p.liquidGlassEnabled ? `<div style="display:flex;flex-direction:column;gap:6px;"><div style="display:flex;justify-content:space-between;font-size:12.5px;"><span>Intensitate sticlă</span><strong>${label} (${pct}%)</strong></div><input type="range" class="range" id="glassSlider" min="20" max="100" value="${pct}" /></div>` : ''}
-      </div>
-
-      <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="toggle-row">
-          <div><strong>Efecte tactile &amp; animații</strong><div class="muted">Ondulare la atingere, tranziții și particule la mișcări</div></div>
-          <label class="switch"><input type="checkbox" id="effectsToggle" ${p.effectsEnabled !== false ? 'checked' : ''} /><span class="slider"></span></label>
-        </div>
-        <div class="divider"></div>
-        <div class="toggle-row">
-          <div><strong>Sunete discrete la acțiuni</strong><div class="muted">Feedback audio subtil la venituri, cheltuieli și tap</div></div>
-          <label class="switch"><input type="checkbox" id="soundsToggle" ${p.soundsEnabled !== false ? 'checked' : ''} /><span class="slider"></span></label>
-        </div>
-      </div>`;
-
-    const applyAndSave = (patch, rerender = true) => {
-      state.prefs = { ...state.prefs, ...patch };
-      Store.savePreferences(state.prefs);
-      applyPreferences(state.prefs);
-      if (rerender) renderPersonalization();
-    };
-
-    $('persBackBtn').onclick = () => { playFxSound('tap'); state.showPersonalization = false; renderMain(); };
-    $('persResetBtn').onclick = () => {
-      applyAndSave({
-        themeMode: 'dark',
-        accentPalette: 'emerald',
-        heroCardStyle: 'emerald',
-        customHeroHex: '#0A5E42',
-        liquidGlassEnabled: true,
-        glassIntensity: 0.65,
-        effectsEnabled: true,
-        soundsEnabled: true,
-      });
-      playFxSound('goal');
-      spawnBurst('primary', $('persResetBtn'));
-      toast('Stil implicit restaurat');
-    };
-    document.querySelectorAll('[data-theme-mode]').forEach((b) => { b.onclick = () => { playFxSound('switch'); applyAndSave({ themeMode: b.dataset.themeMode }); }; });
-    document.querySelectorAll('[data-palette]').forEach((b) => { b.onclick = () => { playFxSound('tap'); applyAndSave({ accentPalette: b.dataset.palette }); }; });
-    document.querySelectorAll('[data-hero]').forEach((b) => { b.onclick = () => { playFxSound('tap'); applyAndSave({ heroCardStyle: b.dataset.hero }); }; });
-
-    $('customColorInput').oninput = (e) => {
-      applyAndSave({ accentPalette: 'custom', customAccentHex: e.target.value }, false);
-      if ($('customAccentHexText')) $('customAccentHexText').textContent = e.target.value;
-      document.querySelectorAll('[data-palette]').forEach((el) => el.classList.remove('active'));
-    };
-    $('customColorInput').onchange = () => renderPersonalization();
-
-    $('customHeroColorInput').oninput = (e) => {
-      applyAndSave({ heroCardStyle: 'custom', customHeroHex: e.target.value }, false);
-      if ($('customHeroHexText')) $('customHeroHexText').textContent = `${e.target.value} • Activ`;
-      if ($('previewHeroBadge')) $('previewHeroBadge').textContent = 'Personalizat';
-      document.querySelectorAll('[data-hero]').forEach((el) => el.classList.remove('active'));
-    };
-    $('customHeroColorInput').onchange = () => { playFxSound('tap'); renderPersonalization(); };
-
-    $('glassToggle').onchange = (e) => { playFxSound('switch'); applyAndSave({ liquidGlassEnabled: e.target.checked }); };
-    if ($('glassSlider')) {
-      $('glassSlider').oninput = (e) => {
-        const val = Number(e.target.value) / 100;
-        state.prefs = { ...state.prefs, glassIntensity: val };
-        applyPreferences(state.prefs);
-      };
-      $('glassSlider').onchange = (e) => {
-        applyAndSave({ glassIntensity: Number(e.target.value) / 100 }, true);
-      };
-    }
-    $('effectsToggle').onchange = (e) => { applyAndSave({ effectsEnabled: e.target.checked }); if (e.target.checked) playFxSound('goal'); };
-    $('soundsToggle').onchange = (e) => { applyAndSave({ soundsEnabled: e.target.checked }); if (e.target.checked) playFxSound('goal'); };
+    if (!PersonalizeUI) return;
+    PersonalizeUI.render({
+      container: $('screen-personalization'),
+      state,
+      Store,
+      renderMain,
+      toast,
+      playFxSound,
+      haptic,
+      spawnBurst,
+    });
   }
 
   /* ---------- MODALS & SMART CAPTURE ---------- */
@@ -2683,6 +2599,12 @@
   }
 
   function switchTab(tab) {
+    const inOverlay = state.showPersonalization || state.showVouchers || state.showInvestments;
+    if (!inOverlay && state.tab === tab) {
+      haptic(5);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     state.tab = tab;
     state.showPersonalization = false;
     state.showVouchers = false;
@@ -2690,6 +2612,7 @@
     haptic(6);
     playFxSound('switch');
     renderMain();
+    window.scrollTo({ top: 0, behavior: 'instant' });
     const activeDock = $('bottomDock')?.querySelector(`.dock-item[data-tab="${tab}"]`);
     if (activeDock) {
       activeDock.classList.remove('fx-orb-pop');
@@ -2839,12 +2762,162 @@
     else if (!state.geminiKey && state.aiStatus === 'idle') state.aiStatus = 'missing_key';
   }
 
+  function bindIosNativeShell() {
+    if (bindIosNativeShell._bound) return;
+    bindIosNativeShell._bound = true;
+
+    // 1. Left-edge iOS Swipe Back for overlay screens
+    let edgeDrag = null;
+    const getActiveOverlayEl = () => {
+      if (state.showPersonalization) return $('screen-personalization');
+      if (state.showVouchers) return $('screen-vouchers');
+      if (state.showInvestments) return $('screen-investments');
+      return null;
+    };
+
+    document.addEventListener('touchstart', (e) => {
+      if (!state.unlocked || e.touches.length !== 1) return;
+      if (!$('modalBackdrop').classList.contains('hidden')) return;
+      const overlay = getActiveOverlayEl();
+      if (!overlay) return;
+      const t = e.touches[0];
+      if (t.clientX <= 36) {
+        edgeDrag = { el: overlay, startX: t.clientX, startY: t.clientY, startAt: Date.now(), dx: 0, locked: false };
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!edgeDrag || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = Math.max(0, t.clientX - edgeDrag.startX);
+      const dy = Math.abs(t.clientY - edgeDrag.startY);
+      if (!edgeDrag.locked) {
+        if (dy > 18 && dy > dx) { edgeDrag = null; return; }
+        if (dx > 12 && dx > dy * 1.15) {
+          edgeDrag.locked = true;
+          edgeDrag.el.classList.add('is-swiping');
+        }
+      }
+      if (edgeDrag?.locked) {
+        edgeDrag.dx = dx;
+        edgeDrag.el.style.transform = `translateX(${dx.toFixed(1)}px)`;
+      }
+    }, { passive: true });
+
+    const finishEdgeDrag = () => {
+      if (!edgeDrag) return;
+      const { el, dx, locked, startAt } = edgeDrag;
+      edgeDrag = null;
+      if (!locked) return;
+      const elapsed = Date.now() - startAt;
+      const shouldPop = dx > Math.min(115, window.innerWidth * 0.28) || (dx > 50 && elapsed < 260);
+      el.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease';
+      if (shouldPop) {
+        haptic(8);
+        playFxSound('switch');
+        el.style.transform = 'translateX(100%)';
+        el.style.opacity = '0.5';
+        setTimeout(() => {
+          el.classList.remove('is-swiping');
+          el.style.transition = '';
+          el.style.transform = '';
+          el.style.opacity = '';
+          state.showPersonalization = false;
+          state.showVouchers = false;
+          state.showInvestments = false;
+          renderMain();
+        }, 190);
+      } else {
+        el.style.transform = 'translateX(0)';
+        setTimeout(() => {
+          el.classList.remove('is-swiping');
+          el.style.transition = '';
+          el.style.transform = '';
+        }, 220);
+      }
+    };
+    document.addEventListener('touchend', finishEdgeDrag, { passive: true });
+    document.addEventListener('touchcancel', finishEdgeDrag, { passive: true });
+
+    // 2. Vertical drag-to-dismiss on Modal Bottom Sheet
+    let sheetDrag = null;
+    const sheet = $('modalSheet');
+    const backdrop = $('modalBackdrop');
+    if (sheet && backdrop) {
+      sheet.addEventListener('touchstart', (e) => {
+        if (backdrop.classList.contains('hidden') || e.touches.length !== 1) return;
+        const fromHandle = Boolean(e.target?.closest?.('.sheet-handle'));
+        if (!fromHandle && sheet.scrollTop > 2) return;
+        const t = e.touches[0];
+        sheetDrag = { startY: t.clientY, startX: t.clientX, startAt: Date.now(), dy: 0, locked: false, fromHandle };
+      }, { passive: true });
+
+      sheet.addEventListener('touchmove', (e) => {
+        if (!sheetDrag || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        const dy = t.clientY - sheetDrag.startY;
+        const dx = Math.abs(t.clientX - sheetDrag.startX);
+        if (!sheetDrag.locked) {
+          if (dy < -8 || (!sheetDrag.fromHandle && sheet.scrollTop > 2) || (dx > 16 && dx > dy)) {
+            sheetDrag = null;
+            return;
+          }
+          if (dy > 14 && dy > dx * 1.15) {
+            sheetDrag.locked = true;
+            sheet.style.animation = 'none';
+            sheet.style.transition = 'none';
+          }
+        }
+        if (sheetDrag?.locked) {
+          const pull = Math.max(0, dy);
+          sheetDrag.dy = pull;
+          sheet.style.transform = `translateY(${pull.toFixed(1)}px)`;
+          const fade = Math.max(0.18, 0.56 - (pull / 420) * 0.4);
+          backdrop.style.background = `rgba(0, 0, 0, ${fade.toFixed(2)})`;
+        }
+      }, { passive: true });
+
+      const finishSheetDrag = () => {
+        if (!sheetDrag) return;
+        const { dy, locked, startAt } = sheetDrag;
+        sheetDrag = null;
+        if (!locked) return;
+        const elapsed = Date.now() - startAt;
+        const shouldClose = dy > 105 || (dy > 52 && elapsed < 250);
+        sheet.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+        if (shouldClose) {
+          haptic(6);
+          playFxSound('tap');
+          sheet.style.transform = 'translateY(100%)';
+          setTimeout(() => {
+            sheet.style.animation = '';
+            sheet.style.transition = '';
+            sheet.style.transform = '';
+            backdrop.style.background = '';
+            closeModal();
+          }, 180);
+        } else {
+          sheet.style.transform = 'translateY(0)';
+          backdrop.style.background = '';
+          setTimeout(() => {
+            sheet.style.animation = '';
+            sheet.style.transition = '';
+            sheet.style.transform = '';
+          }, 200);
+        }
+      };
+      sheet.addEventListener('touchend', finishSheetDrag, { passive: true });
+      sheet.addEventListener('touchcancel', finishSheetDrag, { passive: true });
+    }
+  }
+
   async function init() {
     hydrateDockIcons();
     applyPreferences(state.prefs);
     setupFilePickers();
     bindGlobalRippleFx();
     bindPinKeyboardSupport();
+    bindIosNativeShell();
     window.addEventListener('pagehide', flushUndoQueue);
 
     $('bottomDock').querySelectorAll('.dock-item').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
@@ -2894,7 +2967,7 @@
           }
         }
         const activeId = document.activeElement?.id || '';
-        const busyIds = ['chatInput', 'investChatInput', 'txSearchInput', 'glassSlider', 'customColorInput', 'customHeroColorInput', 'voucherCustomHexInput'];
+        const busyIds = ['chatInput', 'investChatInput', 'txSearchInput', 'glassSlider', 'customColorInput', 'customGoldInput', 'customBgInput', 'customSurfaceInput', 'customHeroColorInput', 'voucherCustomHexInput', 'voucherCustomHexPers'];
         if (eventType === 'data') {
           applyPreferences(state.prefs);
           updateSyncPillDom();

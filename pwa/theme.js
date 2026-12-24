@@ -48,6 +48,205 @@ window.SmartTheme = (() => {
     obsidian: { label: 'Obsidian', start: '#12171A', mid: '#2B353B', end: '#0C1012', accent: '#C8D6DE' },
   };
 
+  const THEME_PRESETS = [
+    {
+      id: 'emerald_private',
+      label: 'Emerald Private',
+      subtitle: 'Clasicul de lux • Aur & Smarald',
+      badge: 'Implicit',
+      bgDark: '#090D0C',
+      surfaceDark: '#111715',
+      bgLight: '#F3F4F0',
+      surfaceLight: '#FFFFFF',
+      swatch: ['#090D0C', '#3ED6A0', '#EAC26E'],
+      patch: {
+        themeMode: 'dark',
+        accentPalette: 'emerald',
+        customAccentHex: '#3ED6A0',
+        customGoldHex: '#EAC26E',
+        customBgHex: '',
+        customSurfaceHex: '',
+        heroCardStyle: 'emerald',
+        customHeroHex: '#0A5E42',
+        ambientStyle: 'ORBS',
+        liquidGlassEnabled: true,
+        glassIntensity: 0.65,
+      },
+    },
+    {
+      id: 'midnight_obsidian',
+      label: 'Midnight Obsidian',
+      subtitle: 'OLED pur • Platină & Gheață',
+      badge: 'OLED',
+      bgDark: '#050708',
+      surfaceDark: '#0F1317',
+      bgLight: '#EEF1F4',
+      surfaceLight: '#FFFFFF',
+      swatch: ['#050708', '#C5D0D8', '#74B9FF'],
+      patch: {
+        themeMode: 'dark',
+        accentPalette: 'obsidian',
+        customAccentHex: '#C5D0D8',
+        customGoldHex: '#74B9FF',
+        customBgHex: '',
+        customSurfaceHex: '',
+        heroCardStyle: 'obsidian',
+        customHeroHex: '#1D2428',
+        ambientStyle: 'MESH',
+        liquidGlassEnabled: true,
+        glassIntensity: 0.58,
+      },
+    },
+    {
+      id: 'royal_sapphire',
+      label: 'Royal Sapphire',
+      subtitle: 'Bleumarin adânc • Safir electric',
+      badge: 'Pro',
+      bgDark: '#060C18',
+      surfaceDark: '#0E192E',
+      bgLight: '#EEF3FA',
+      surfaceLight: '#FFFFFF',
+      swatch: ['#060C18', '#69A8F5', '#91D5FF'],
+      patch: {
+        themeMode: 'dark',
+        accentPalette: 'sapphire',
+        customAccentHex: '#69A8F5',
+        customGoldHex: '#91D5FF',
+        customBgHex: '',
+        customSurfaceHex: '',
+        heroCardStyle: 'sapphire',
+        customHeroHex: '#123A78',
+        ambientStyle: 'ORBS',
+        liquidGlassEnabled: true,
+        glassIntensity: 0.72,
+      },
+    },
+    {
+      id: 'winter_aurora',
+      label: 'Winter Aurora',
+      subtitle: 'Polar înghețat • Auroră & Ninsoare',
+      badge: 'Iarnă',
+      bgDark: '#07111A',
+      surfaceDark: '#0F202D',
+      bgLight: '#EBF4FA',
+      surfaceLight: '#FFFFFF',
+      swatch: ['#07111A', '#6DF2D4', '#A7D8FF'],
+      patch: {
+        themeMode: 'dark',
+        accentPalette: 'custom',
+        customAccentHex: '#6DF2D4',
+        customGoldHex: '#A7D8FF',
+        customBgHex: '',
+        customSurfaceHex: '',
+        heroCardStyle: 'custom',
+        customHeroHex: '#0C4F5C',
+        ambientStyle: 'AURORA',
+        liquidGlassEnabled: true,
+        glassIntensity: 0.78,
+        snowEnabled: true,
+      },
+    },
+    {
+      id: 'ivory_minimal',
+      label: 'Ivory Minimal',
+      subtitle: 'Luminos editorial • Fildeș & Smarald',
+      badge: 'Light',
+      bgDark: '#0B100E',
+      surfaceDark: '#141B19',
+      bgLight: '#F4F3EE',
+      surfaceLight: '#FFFFFF',
+      swatch: ['#F4F3EE', '#075940', '#B8862D'],
+      patch: {
+        themeMode: 'light',
+        accentPalette: 'emerald',
+        customAccentHex: '#075940',
+        customGoldHex: '#B8862D',
+        customBgHex: '',
+        customSurfaceHex: '',
+        heroCardStyle: 'emerald',
+        customHeroHex: '#084C36',
+        ambientStyle: 'CLEAN',
+        liquidGlassEnabled: true,
+        glassIntensity: 0.52,
+      },
+    },
+  ];
+
+  const AMBIENT_STYLES = [
+    { id: 'ORBS', label: 'Orbs', desc: 'Sfere fluide Liquid Glass' },
+    { id: 'AURORA', label: 'Auroră', desc: 'Valuri boreale de iarnă' },
+    { id: 'MESH', label: 'Mesh', desc: 'Gradient ambiental difuz' },
+    { id: 'CLEAN', label: 'Curat', desc: 'Fără reflexii pe fundal' },
+  ];
+
+  const FONT_STYLES = [
+    { id: 'MODERN', label: 'Modern', sample: 'Outfit', display: "'Outfit', -apple-system, BlinkMacSystemFont, sans-serif", body: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" },
+    { id: 'IOS', label: 'iOS Nativ', sample: 'SF Pro', display: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif", body: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" },
+    { id: 'EDITORIAL', label: 'Editorial', sample: 'Playfair', display: "'Playfair Display', Georgia, serif", body: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" },
+    { id: 'TECH', label: 'Tech', sample: 'Grotesk', display: "'Space Grotesk', -apple-system, sans-serif", body: "'Space Grotesk', -apple-system, sans-serif" },
+  ];
+
+  const CORNER_STYLES = [
+    { id: 'SHARP', label: 'Ascuțit', card: '14px', hero: '20px', btn: '12px' },
+    { id: 'BALANCED', label: 'Echilibrat', card: '24px', hero: '30px', btn: '16px' },
+    { id: 'PILL', label: 'Capsulă', card: '30px', hero: '36px', btn: '22px' },
+  ];
+
+  const DENSITY_STYLES = [
+    { id: 'COMPACT', label: 'Compact', cardPad: '14px', panelGap: '12px' },
+    { id: 'NORMAL', label: 'Normal', cardPad: '18px', panelGap: '16px' },
+    { id: 'RELAXED', label: 'Aerisit', cardPad: '22px', panelGap: '20px' },
+  ];
+
+  const DOCK_STYLES = [
+    { id: 'CAPSULE', label: 'Capsulă iOS', desc: 'Bară plutitoare rotunjită' },
+    { id: 'CLASSIC', label: 'Clasic iOS', desc: 'Bară completă jos cu blur' },
+  ];
+
+  const SNOW_INTENSITIES = [
+    { id: 'LIGHT', label: 'Subtil' },
+    { id: 'MEDIUM', label: 'Festiv' },
+    { id: 'HEAVY', label: 'Viscol' },
+  ];
+
+  const HOME_CARD_DEFS = [
+    { id: 'vouchers', label: 'Bonuri de masă', icon: '🍽️' },
+    { id: 'investments', label: 'Strategist Investiții AI', icon: '📈' },
+    { id: 'quick_actions', label: 'Acțiuni rapide', icon: '⚡' },
+    { id: 'ai_pulse', label: 'Gemini AI • Puls financiar', icon: '✨' },
+    { id: 'budget', label: 'Buget lunar', icon: '🎯' },
+    { id: 'top_cats', label: 'Top cheltuieli', icon: '📊' },
+    { id: 'recent', label: 'Activitate recentă', icon: '🧾' },
+  ];
+
+  const DEFAULT_HOME_ORDER = HOME_CARD_DEFS.map((c) => c.id);
+
+  function parseHomeCardLayout(orderCsv, hiddenCsv) {
+    const validSet = new Set(DEFAULT_HOME_ORDER);
+    const requested = String(orderCsv || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s, idx, arr) => validSet.has(s) && arr.indexOf(s) === idx);
+    const order = [...requested, ...DEFAULT_HOME_ORDER.filter((id) => !requested.includes(id))];
+    const hidden = new Set(
+      String(hiddenCsv || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => validSet.has(s))
+    );
+    return { order, hidden };
+  }
+
+  function applyThemePreset(prefs, presetId) {
+    const preset = THEME_PRESETS.find((t) => t.id === presetId);
+    if (!preset) return prefs;
+    return {
+      ...prefs,
+      ...preset.patch,
+      themePreset: preset.id,
+    };
+  }
+
   const ICONS = {
     home: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10"/></svg>',
     receipt: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h16v18l-3-2-2.5 2L12 19l-2.5 2L7 19l-3 2V3z"/><path d="M8 8h8M8 12h6"/></svg>',
@@ -81,6 +280,10 @@ window.SmartTheme = (() => {
     shield: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
     layers: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
     target: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
+    snowflake: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07M10 4l2 2 2-2M10 20l2-2 2 2M4 10l2 2-2 2M20 10l-2 2 2 2"/></svg>',
+    chevronUp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
+    chevronDown: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+    layout: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>',
   };
 
   function esc(str) {
@@ -112,7 +315,6 @@ window.SmartTheme = (() => {
 
   function buildMetallicHeroFromHex(baseHex, label = 'Personalizat') {
     const clean = /^#[0-9A-Fa-f]{6}$/.test(baseHex || '') ? baseHex : '#0A5E42';
-    // Keep hero surface deep enough so white balance text stays crisp
     const luma = (() => {
       const { r, g, b } = hexToRgb(clean);
       return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
@@ -151,33 +353,80 @@ window.SmartTheme = (() => {
   function isLightColor(hex) {
     const { r, g, b } = hexToRgb(hex);
     const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return luma > 0.58;
+    return luma > 0.56;
   }
 
   function lerp(a, b, t) { return a + (b - a) * t; }
 
   function applyPreferences(prefs) {
     const root = document.documentElement;
-    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const isDark = prefs.themeMode === 'system' ? prefersDark : prefs.themeMode !== 'light';
+    const prefersDark = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const baseDark = prefs.themeMode === 'system' ? prefersDark : prefs.themeMode !== 'light';
+
+    const validHex = (v) => /^#[0-9A-Fa-f]{6}$/.test(String(v || '').trim());
+    const presetObj = THEME_PRESETS.find((p) => p.id === prefs.themePreset) || THEME_PRESETS[0];
+
+    const effectiveBg = validHex(prefs.customBgHex)
+      ? prefs.customBgHex
+      : (baseDark ? presetObj.bgDark : presetObj.bgLight);
+    const isDark = validHex(prefs.customBgHex) ? !isLightColor(effectiveBg) : baseDark;
+
+    const effectiveSurface = validHex(prefs.customSurfaceHex)
+      ? prefs.customSurfaceHex
+      : (validHex(prefs.customBgHex)
+        ? (isDark ? mixHex(effectiveBg, '#FFFFFF', 0.06) : '#FFFFFF')
+        : (isDark ? presetObj.surfaceDark : presetObj.surfaceLight));
+
     root.dataset.theme = isDark ? 'dark' : 'light';
     root.dataset.glass = prefs.liquidGlassEnabled ? 'on' : 'off';
     root.dataset.effects = prefs.effectsEnabled !== false ? 'on' : 'off';
+    root.dataset.ambient = String(prefs.ambientStyle || 'ORBS').toLowerCase();
+    root.dataset.font = String(prefs.fontStyle || 'MODERN').toLowerCase();
+    root.dataset.corner = String(prefs.cornerStyle || 'BALANCED').toLowerCase();
+    root.dataset.density = String(prefs.cardDensity || 'NORMAL').toLowerCase();
+    root.dataset.dock = String(prefs.dockStyle || 'CAPSULE').toLowerCase();
+    root.dataset.snow = prefs.snowEnabled !== false ? 'on' : 'off';
 
-    const metaTheme = document.getElementById('metaThemeColor');
-    if (metaTheme) metaTheme.content = isDark ? '#090D0C' : '#F3F4F0';
+    const metaTheme = typeof document !== 'undefined' ? document.getElementById('metaThemeColor') : null;
+    if (metaTheme) metaTheme.content = effectiveBg;
 
     const paletteObj = PALETTES.find((p) => p.id === prefs.accentPalette) || PALETTES[0];
-    const primary = prefs.accentPalette === 'custom' && /^#[0-9A-Fa-f]{6}$/.test(prefs.customAccentHex || '')
+    const primary = prefs.accentPalette === 'custom' && validHex(prefs.customAccentHex)
       ? prefs.customAccentHex
       : (isDark ? paletteObj.dark : paletteObj.light);
     const { r, g, b } = hexToRgb(primary);
     const onPrimary = isLightColor(primary) ? '#0E1412' : '#FFFFFF';
-    const gold = prefs.accentPalette === 'custom' ? '#EAC26E' : paletteObj.secondary;
+    const gold = validHex(prefs.customGoldHex)
+      ? prefs.customGoldHex
+      : (prefs.accentPalette === 'custom' ? '#EAC26E' : paletteObj.secondary);
     const hero = resolveHeroStyle(prefs, primary, gold);
     const voucher = resolveVoucherStyle(prefs);
 
+    const surfRgb = hexToRgb(effectiveSurface);
+    const bgLightness = isLightColor(effectiveBg);
+    const textMain = bgLightness ? '#111815' : '#ECF1EE';
+    const textMuted = bgLightness ? '#56645E' : '#95A69F';
+    const borderCol = bgLightness ? 'rgba(14, 28, 23, 0.11)' : 'rgba(255, 255, 255, 0.13)';
+    const rimTop = bgLightness ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.34)';
+    const rimBottom = bgLightness ? 'rgba(14, 28, 23, 0.10)' : 'rgba(255, 255, 255, 0.08)';
+
+    const fontObj = FONT_STYLES.find((f) => f.id === String(prefs.fontStyle || 'MODERN').toUpperCase()) || FONT_STYLES[0];
+    const cornerObj = CORNER_STYLES.find((c) => c.id === String(prefs.cornerStyle || 'BALANCED').toUpperCase()) || CORNER_STYLES[1];
+    const densityObj = DENSITY_STYLES.find((d) => d.id === String(prefs.cardDensity || 'NORMAL').toUpperCase()) || DENSITY_STYLES[1];
+    const textScale = Math.max(0.85, Math.min(1.25, Number(prefs.textScale) || 1.0));
+
     const t = Math.max(0.2, Math.min(1, Number(prefs.glassIntensity) || 0.65));
+    root.style.setProperty('--bg', effectiveBg);
+    root.style.setProperty('--surface', effectiveSurface);
+    root.style.setProperty('--surface-low', isDark ? mixHex(effectiveSurface, '#FFFFFF', 0.03) : mixHex(effectiveSurface, '#000000', 0.04));
+    root.style.setProperty('--surface-high', isDark ? mixHex(effectiveSurface, '#FFFFFF', 0.08) : mixHex(effectiveSurface, '#000000', 0.08));
+    root.style.setProperty('--surface-rgb', `${surfRgb.r}, ${surfRgb.g}, ${surfRgb.b}`);
+    root.style.setProperty('--dock-rgb', `${surfRgb.r}, ${surfRgb.g}, ${surfRgb.b}`);
+    root.style.setProperty('--text', textMain);
+    root.style.setProperty('--text-muted', textMuted);
+    root.style.setProperty('--border', borderCol);
+    root.style.setProperty('--rim-top', rimTop);
+    root.style.setProperty('--rim-bottom', rimBottom);
     root.style.setProperty('--primary', primary);
     root.style.setProperty('--on-primary', onPrimary);
     root.style.setProperty('--primary-soft', `rgba(${r}, ${g}, ${b}, ${isDark ? 0.18 : 0.13})`);
@@ -191,6 +440,14 @@ window.SmartTheme = (() => {
     root.style.setProperty('--voucher-mid', voucher.mid);
     root.style.setProperty('--voucher-end', voucher.end);
     root.style.setProperty('--voucher-accent', voucher.accent);
+    root.style.setProperty('--font-display', fontObj.display);
+    root.style.setProperty('--font-body', fontObj.body);
+    root.style.setProperty('--text-scale', String(textScale));
+    root.style.setProperty('--radius-card', cornerObj.card);
+    root.style.setProperty('--radius-hero', cornerObj.hero);
+    root.style.setProperty('--radius-btn', cornerObj.btn);
+    root.style.setProperty('--card-pad', densityObj.cardPad);
+    root.style.setProperty('--panel-gap', densityObj.panelGap);
 
     if (prefs.liquidGlassEnabled) {
       root.style.setProperty('--card-alpha', (isDark ? lerp(0.86, 0.46, t) : lerp(0.92, 0.58, t)).toFixed(2));
@@ -198,6 +455,10 @@ window.SmartTheme = (() => {
       root.style.setProperty('--glass-blur', `${Math.round(lerp(10, 30, t))}px`);
       root.style.setProperty('--sheen-alpha', (isDark ? lerp(0.06, 0.22, t) : lerp(0.18, 0.42, t)).toFixed(2));
       root.style.setProperty('--orb-alpha', (isDark ? lerp(0.20, 0.58, t) : lerp(0.16, 0.42, t)).toFixed(2));
+    }
+
+    if (typeof window !== 'undefined' && window.SmartSnow) {
+      window.SmartSnow.configure(prefs.snowEnabled !== false, prefs.snowIntensity || 'MEDIUM');
     }
   }
 
@@ -234,7 +495,10 @@ window.SmartTheme = (() => {
   }
 
   return {
-    MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, VOUCHER_STYLES, ICONS,
-    esc, applyPreferences, buildMetallicHeroFromHex, resolveHeroStyle, resolveVoucherStyle, formatAmount, formatShortDate, initials, firstName, getCategory,
+    MONTHS_RO, SHORT_MONTHS, CATEGORIES, PALETTES, HERO_STYLES, VOUCHER_STYLES,
+    THEME_PRESETS, AMBIENT_STYLES, FONT_STYLES, CORNER_STYLES, DENSITY_STYLES, DOCK_STYLES, SNOW_INTENSITIES,
+    HOME_CARD_DEFS, DEFAULT_HOME_ORDER, parseHomeCardLayout, applyThemePreset,
+    ICONS, esc, applyPreferences, buildMetallicHeroFromHex, resolveHeroStyle, resolveVoucherStyle,
+    isLightColor, formatAmount, formatShortDate, initials, firstName, getCategory,
   };
 })();
