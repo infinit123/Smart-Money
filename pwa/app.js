@@ -6,6 +6,8 @@
   const Charts = window.SmartCharts;
   const AI = window.SmartAI;
   const Analytics = window.SmartAnalytics;
+  const Inv = window.SmartInvestments;
+  const InvUI = window.SmartInvestmentsUI;
 
   const now = new Date();
   const state = {
@@ -16,9 +18,10 @@
     reminders: [],
     budgets: Store.getBudgets(),
     prefs: Store.getPreferences(),
+    investmentProfile: Store.getInvestmentProfile ? Store.getInvestmentProfile() : {},
     profile: Store.getProfile(),
     geminiKey: Store.getGeminiKey(),
-    syncStatus: Store.getSyncStatus ? Store.getSyncStatus() : { state: 'synced', pendingWrites: 0, online: true, lastSyncedAt: null, lastError: '' },
+    syncStatus: Store.getSyncStatus ? Store.getSyncStatus() : { mode: 'synced', pendingWrites: 0, online: true, lastSyncedAt: null, error: '' },
     undoQueue: [],
     authLoading: true,
     unlocked: false,
@@ -36,6 +39,14 @@
     tab: 'dashboard',
     showPersonalization: false,
     showVouchers: false,
+    showInvestments: false,
+    investSubTab: 'summary',
+    investProjYear: null,
+    investPlan: null,
+    investAiStatus: 'idle',
+    investAiError: '',
+    investChat: [],
+    investChatSending: false,
     month: { year: now.getFullYear(), index: now.getMonth() },
     balanceHidden: false,
     txFilters: {
@@ -283,14 +294,15 @@
   }
 
   function syncMetaPresentation(status = state.syncStatus) {
-    if (!status || !status.online || status.state === 'offline') {
+    const mode = status?.mode || status?.state || 'synced';
+    if (!status || status.online === false || mode === 'offline') {
       return { cls: 'offline', label: 'Offline • Cache local', icon: ICONS.cloudOff };
     }
-    if (status.state === 'syncing') {
+    if (mode === 'syncing') {
       const count = status.pendingWrites > 1 ? ` (${status.pendingWrites})` : '';
       return { cls: 'syncing', label: `Se sincronizează${count}…`, icon: '' };
     }
-    if (status.state === 'error') {
+    if (mode === 'error') {
       return { cls: 'error', label: 'Eroare sync', icon: '' };
     }
     return { cls: 'synced', label: 'Sincronizat cloud', icon: '' };
@@ -340,7 +352,7 @@
           <span class="muted">Ultima sincronizare</span>
           <strong class="tabular-nums">${esc(lastSyncText)}</strong>
         </div>
-        ${s.lastError ? `<div class="divider"></div><p class="error-text">${esc(s.lastError)}</p>` : ''}
+        ${(s.error || s.lastError) ? `<div class="divider"></div><p class="error-text">${esc(s.error || s.lastError)}</p>` : ''}
       </div>
       <p class="muted">Datele tale au și cache local criptat de browser (IndexedDB), astfel încât aplicația funcționează fluid chiar și fără semnal.</p>
       <button type="button" class="btn-primary" id="closeSyncModalBtn">Am înțeles</button>`, () => {
@@ -901,6 +913,24 @@
         </div>
       </button>
 
+      ${(() => {
+        const invHealth = Inv ? Inv.computeFinancialHealth(activeTransactions(), state.savingsGoals, state.prefs, state.investmentProfile) : null;
+        if (!invHealth) return '';
+        const invMonthly = invHealth.effectiveMonthly;
+        return `
+      <button type="button" class="invest-entry-card fx-card-in" id="openInvestmentsCardBtn" style="--stagger:1.5;">
+        <span class="invest-entry-icon">${ICONS.trendingUp}</span>
+        <div style="flex:1;min-width:0;">
+          <strong style="font-size:14.5px;display:block;">Strategist Investiții AI</strong>
+          <span style="font-size:11.5px;opacity:0.8;">Plan termen scurt, lung &amp; non-trading • Scor ${invHealth.readinessScore}</span>
+        </div>
+        <div style="text-align:right;">
+          <strong class="tabular-nums" style="color:#EAC26E;font-size:14px;">${state.balanceHidden ? '••••' : `${formatAmount(invMonthly, snap.currency)}/l`}</strong>
+          <div style="font-size:11px;color:#EAC26E;">Plan ›</div>
+        </div>
+      </button>`;
+      })()}
+
       ${reminderHtml}
       ${voucherAlertHtml}
 
@@ -957,6 +987,7 @@
     $('openPersonalizationBtn').onclick = () => { playFxSound('tap'); state.showPersonalization = true; renderMain(); };
     $('openSettingsBtn').onclick = () => { playFxSound('tap'); openSettingsModal(); };
     $('openVouchersCardBtn').onclick = () => { playFxSound('switch'); state.showVouchers = true; renderMain(); };
+    if ($('openInvestmentsCardBtn')) $('openInvestmentsCardBtn').onclick = () => { playFxSound('switch'); state.showInvestments = true; renderMain(); };
     $('toggleBalanceBtn').onclick = () => { state.balanceHidden = !state.balanceHidden; state.balanceAnim = true; haptic(6); playFxSound('tap'); renderMain(); };
     $('editBudgetBtn').onclick = openBudgetModal;
     if ($('seeAllTxBtn')) $('seeAllTxBtn').onclick = () => switchTab('transactions');
@@ -1430,6 +1461,14 @@
       <div class="segmented glass-surface">
         ${[['MAIN', 'Principal'], ['MEAL_VOUCHERS', 'Bonuri'], ['COMBINED', 'Combinat']].map(([v, l]) => `<button type="button" class="seg-btn ${scope === v ? 'active' : ''}" data-stats-scope="${v}">${l}</button>`).join('')}
       </div>
+      <button type="button" class="invest-entry-card" id="statsOpenInvestBtn">
+        <span class="invest-entry-icon">${ICONS.trendingUp}</span>
+        <div style="flex:1;min-width:0;">
+          <strong style="font-size:14px;display:block;">Plan Investiții &amp; Simulator 20 ani</strong>
+          <span style="font-size:11.5px;opacity:0.8;">Alocare termen scurt/lung, dobândă compusă și strategie AI</span>
+        </div>
+        <span style="color:#EAC26E;font-size:18px;">›</span>
+      </button>
 
       <div class="card glass-surface" style="display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -1600,6 +1639,7 @@
           </div>`;
       }).join('') : '<div class="card card-tight glass-surface muted">Setează obiective (ex. Fond de urgență, Vacanță) și urmărește progresul.</div>'}`;
 
+    if ($('statsOpenInvestBtn')) $('statsOpenInvestBtn').onclick = () => { playFxSound('switch'); state.showInvestments = true; state.investSubTab = 'simulator'; renderMain(); };
     $('exportStatsCsvBtn').onclick = async () => {
       const csv = Analytics.buildCsvReport(rep.monthTx, snap.currency);
       const res = await Analytics.downloadOrShareCsv(csv, `smart-money-raport-${snap.monthKey}-${scope.toLowerCase()}.csv`);
@@ -1775,6 +1815,14 @@
         </label>
       </div>
       ${analysisCard}
+      <button type="button" class="invest-entry-card" id="advisorOpenInvestBtn">
+        <span class="invest-entry-icon">${ICONS.trendingUp}</span>
+        <div style="flex:1;min-width:0;">
+          <strong style="font-size:14px;display:block;">Strategie Investiții &amp; Profit Compus</strong>
+          <span style="font-size:11.5px;opacity:0.8;">Recomandări termen scurt, lung &amp; dincolo de trading</span>
+        </div>
+        <span style="color:#EAC26E;font-size:18px;">›</span>
+      </button>
       ${goalCard}
       <h2 class="section-title">Conversație live</h2>
       <div class="chip-wrap">${prompts.map((p) => `<button type="button" class="chip" data-quick-prompt="${esc(p)}">✨ ${esc(p)}</button>`).join('')}</div>
@@ -1813,6 +1861,7 @@
       </form>`;
 
     if ($('connectGeminiBtn')) $('connectGeminiBtn').onclick = openGeminiKeyModal;
+    if ($('advisorOpenInvestBtn')) $('advisorOpenInvestBtn').onclick = () => { playFxSound('switch'); state.showInvestments = true; state.investSubTab = 'ai'; renderMain(); };
     if ($('retryAiBtn')) $('retryAiBtn').onclick = () => runAiAnalysis(true);
     $('aiIncludeVouchersToggle').onchange = (e) => {
       state.aiIncludeVouchers = e.target.checked;
@@ -2509,6 +2558,9 @@
       $('importBackupBtn').onclick = () => { closeModal(); $('backupFileInput').click(); };
       $('signOutBtn').onclick = async () => {
         closeModal();
+        state.undoQueue.forEach((u) => clearTimeout(u.timerId));
+        state.undoQueue = [];
+        renderUndoSnackbar();
         await Store.signOut();
         state.unlocked = false;
         state.pinVerified = false;
@@ -2516,11 +2568,20 @@
         state.pinError = '';
         state.authError = '';
         state.chat = [];
+        state.aiCache = {};
+        state.aiResult = null;
+        state.investPlan = null;
+        state.investChat = [];
+        state.investAiStatus = 'idle';
+        state.showInvestments = false;
         renderAll();
         toast('Te-ai deconectat');
       };
       $('clearDataBtn').onclick = async () => {
         if (confirm('Sigur ștergi toate tranzacțiile, bonurile, recurențele și obiectivele din Firebase?')) {
+          state.undoQueue.forEach((u) => clearTimeout(u.timerId));
+          state.undoQueue = [];
+          renderUndoSnackbar();
           await Store.clearAllData();
           state.transactions = [];
           state.budgets = {};
@@ -2529,6 +2590,10 @@
           state.monthlyAiGoals = {};
           state.reminders = [];
           state.chat = [];
+          state.aiCache = {};
+          state.aiResult = null;
+          state.investPlan = null;
+          state.investChat = [];
           closeModal();
           renderMain();
           toast('Datele din Firebase au fost șterse');
@@ -2598,6 +2663,7 @@
               state.recurringRules = Store.getRecurringRules();
               state.savingsGoals = Store.getSavingsGoals();
               state.monthlyAiGoals = Store.getMonthlyAiGoals();
+              if (Store.getInvestmentProfile) state.investmentProfile = Store.getInvestmentProfile();
               runRecurringEngine();
               applyPreferences(state.prefs);
               closeModal();
@@ -2620,6 +2686,7 @@
     state.tab = tab;
     state.showPersonalization = false;
     state.showVouchers = false;
+    state.showInvestments = false;
     haptic(6);
     playFxSound('switch');
     renderMain();
@@ -2642,18 +2709,33 @@
 
   function renderMain() {
     const dock = $('bottomDock');
-    const inOverlay = state.showPersonalization || state.showVouchers;
+    const inOverlay = state.showPersonalization || state.showVouchers || state.showInvestments;
     dock.classList.toggle('hidden', inOverlay);
     ['dashboard', 'transactions', 'stats', 'advisor'].forEach((t) => {
       $(`tab-${t}`).classList.toggle('active', !inOverlay && state.tab === t);
     });
     $('screen-personalization').classList.toggle('active', state.showPersonalization);
     $('screen-vouchers').classList.toggle('active', state.showVouchers);
+    if ($('screen-investments')) $('screen-investments').classList.toggle('active', state.showInvestments);
     dock.querySelectorAll('.dock-item').forEach((b) => { b.classList.toggle('active', b.dataset.tab === state.tab); });
 
     const snap = computeSnapshot();
     if (state.showPersonalization) renderPersonalization();
     else if (state.showVouchers) renderVouchers(snap);
+    else if (state.showInvestments && InvUI) {
+      InvUI.render({
+        state,
+        activeTransactions,
+        openModal,
+        closeModal,
+        renderMain,
+        rerender: () => renderMain(),
+        toast,
+        playFxSound,
+        haptic,
+        openGeminiKeyModal,
+      });
+    }
     else if (state.tab === 'dashboard') renderDashboard(snap);
     else if (state.tab === 'transactions') renderTransactions();
     else if (state.tab === 'stats') renderStats(snap);
@@ -2701,7 +2783,7 @@
   function bindGlobalRippleFx() {
     if (bindGlobalRippleFx._bound) return;
     bindGlobalRippleFx._bound = true;
-    const selector = '.btn-primary, .btn-outline, .btn-danger, .btn-pill-sm, .chip, .seg-btn, .swatch-card, .capture-row, .voucher-entry-card, .tx-row, .dock-item, .dock-add-orb, .icon-circle-btn, .icon-btn-sm, .quick-orb-btn, .cat-stat-card';
+    const selector = '.btn-primary, .btn-outline, .btn-danger, .btn-pill-sm, .btn-pill-outline, .chip, .seg-btn, .swatch-card, .capture-row, .voucher-entry-card, .invest-entry-card, .invest-tab-btn, .tier-card, .roadmap-step, .year-pill-btn, .tx-row, .dock-item, .dock-add-orb, .icon-circle-btn, .icon-btn-sm, .quick-orb-btn, .cat-stat-card';
     document.addEventListener('pointerdown', (e) => {
       if (state.prefs.effectsEnabled === false) return;
       const target = e.target?.closest?.(selector);
@@ -2749,6 +2831,7 @@
     state.monthlyAiGoals = Store.getMonthlyAiGoals();
     state.budgets = Store.getBudgets();
     state.prefs = Store.getPreferences();
+    if (Store.getInvestmentProfile) state.investmentProfile = Store.getInvestmentProfile();
     state.profile = Store.getProfile();
     state.geminiKey = Store.getGeminiKey();
     if (Store.getSyncStatus) state.syncStatus = Store.getSyncStatus();
@@ -2811,7 +2894,7 @@
           }
         }
         const activeId = document.activeElement?.id || '';
-        const busyIds = ['chatInput', 'txSearchInput', 'glassSlider', 'customColorInput', 'customHeroColorInput', 'voucherCustomHexInput'];
+        const busyIds = ['chatInput', 'investChatInput', 'txSearchInput', 'glassSlider', 'customColorInput', 'customHeroColorInput', 'voucherCustomHexInput'];
         if (eventType === 'data') {
           applyPreferences(state.prefs);
           updateSyncPillDom();

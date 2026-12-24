@@ -140,6 +140,30 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "monthKey", "goalText", "createdAt", "updatedAt"]
+    },
+    "InvestmentProfile": {
+      "title": "InvestmentProfile",
+      "description": "Owner-only synced investment strategy profile and roadmap checklist (docId = 'investmentProfile').",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "riskProfile": { "type": "string", "enum": ["CONSERVATIVE", "BALANCED", "GROWTH", "AGGRESSIVE"] },
+        "horizon": { "type": "string", "enum": ["SHORT", "MEDIUM", "LONG"] },
+        "goalType": { "type": "string", "enum": ["EMERGENCY", "HOUSE", "INCOME", "RETIREMENT", "GROWTH"] },
+        "monthlyContribution": { "type": "number" },
+        "useAutoContribution": { "type": "boolean" },
+        "initialCapital": { "type": "number" },
+        "emergencyMonthsTarget": { "type": "integer" },
+        "currentEmergencyFund": { "type": "number" },
+        "annualInflationPct": { "type": "number" },
+        "includeShortTerm": { "type": "boolean" },
+        "projectionYears": { "type": "integer" },
+        "completedStepsCsv": { "type": "string" },
+        "customObjective": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "riskProfile", "horizon", "goalType", "monthlyContribution", "initialCapital", "emergencyMonthsTarget", "currentEmergencyFund", "annualInflationPct", "includeShortTerm", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -165,7 +189,7 @@
     },
     "/users/{userId}/settings/{docId}": {
       "schema": { "$ref": "#/entities/UserPreferences" },
-      "description": "Per-user synced settings documents ('preferences', 'profile', 'aiConfig')."
+      "description": "Per-user synced settings documents ('preferences', 'profile', 'aiConfig', 'investmentProfile')."
     }
   }
 }

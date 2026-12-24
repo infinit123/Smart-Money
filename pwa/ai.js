@@ -255,6 +255,117 @@ ${sample}`;
     return Array.from(new Set(prompts)).slice(0, 4);
   }
 
+  function buildInvestmentContext(health, profile, allocation, currency, customQuestion) {
+    const bucketSummary = (allocation?.allBuckets || [])
+      .map((b) => `- [${b.horizonType === 'SHORT' ? 'Termen scurt' : 'Termen lung'}] ${b.name}: ${b.globalPct}% (~${b.monthlyAmount} ${currency}/lună, risc ${b.risk}/5)`)
+      .join('\n');
+    return `Ești un strateg financiar și analist de alocare a capitalului în limba română. NU recomanda trading speculativ, cripto riscant, levier sau promisiuni de profit garantat. Oferă analiză disciplinată, diversificată și educațională, incluzând opțiuni dincolo de bursă (titluri de stat, lichiditate, capital uman, optimizare costuri, micro-active).
+Monedă: ${currency}
+Profil risc: ${allocation?.risk?.label || profile.riskProfile} | Orizont: ${allocation?.horizon?.label || profile.horizon} | Obiectiv principal: ${allocation?.goal?.label || profile.goalType}
+${profile.customObjective ? `Obiectiv personal exprimat de utilizator: "${profile.customObjective}"` : ''}
+${customQuestion ? `Cerință specifică: "${customQuestion}"` : ''}
+
+DATE REALE DIN CASHFLOW (${health.monthsAnalyzed || 0} luni analizate):
+- Venit mediu lunar: ${Number(health.avgMonthlyIncome || 0).toFixed(0)} ${currency}
+- Cheltuieli medii lunare: ${Number(health.avgMonthlyExpense || 0).toFixed(0)} ${currency} (esențiale: ${Number(health.avgEssential || 0).toFixed(0)}, discreționare: ${Number(health.avgDiscretionary || 0).toFixed(0)})
+- Surplus mediu lunar: ${Number(health.monthlySurplus || 0).toFixed(0)} ${currency} (rată economisire: ${health.savingsRatePct || 0}%)
+- Sold bonuri de masă separat: ${Number(health.voucherBalance || 0).toFixed(0)} ${currency}
+- Fond de urgență actual: ${Number(health.currentEmergency || 0).toFixed(0)} ${currency} / țintă ${Number(health.emergencyTargetAmount || 0).toFixed(0)} ${currency} (${Number(health.emergencyMonthsCovered || 0).toFixed(1)} luni acoperite)
+- Capital inițial disponibil declarat: ${Number(profile.initialCapital || 0).toFixed(0)} ${currency}
+- Buget lunar ales pentru plan: ${Number(allocation?.monthlyTotal || 0).toFixed(0)} ${currency} (${allocation?.shortPct || 0}% scurt / ${allocation?.longPct || 0}% lung)
+- Inflație anuală asumată: ${profile.annualInflationPct || 4.5}%
+
+ALOCARE DETERMINISTĂ DE BAZĂ:
+${bucketSummary || '- Necesară construirea fondului de urgență.'}`;
+  }
+
+  async function generateInvestmentPlan(apiKey, health, profile, allocation, currency, customObjective = '') {
+    requireKey(apiKey);
+    const context = buildInvestmentContext(health, profile, allocation, currency, customObjective);
+    const prompt = `${context}
+
+Construiește un plan de investiții și creștere de capital extrem de atent selecționat, realist și explicit.
+Include explicit opțiuni pe termen scurt (0–2 ani), opțiuni pe termen lung (3–20+ ani) ȘI cel puțin 3 mișcări concrete dincolo de trading (optimizare cheltuieli, capital uman/cariera, reducere comisioane/fiscalitate, active reale sau venit secundar).
+
+Returnează strict un obiect JSON valid cu structura:
+{
+  "executiveSummary": "analiză executivă în 2-3 propoziții bazată pe cifrele reale",
+  "readinessScore": număr întreg 0-100,
+  "recommendedMonthlyInvestment": număr,
+  "splitShortLong": {
+    "shortPct": număr,
+    "longPct": număr,
+    "rationale": "de ce are sens această împărțire acum"
+  },
+  "shortTermOpportunities": [
+    {
+      "instrument": "nume clar",
+      "category": "Titluri de stat / Depozite / Monetar",
+      "allocationPct": număr,
+      "suggestedMonthly": număr,
+      "expectedReturnRange": "ex: 5,5% - 6,8% anual",
+      "liquidity": "Ridicată / Medie",
+      "riskLevel": "Scăzut / Mediu-scăzut",
+      "whyItFits": "legat direct de situația utilizatorului",
+      "firstStep": "primul pas concret"
+    }
+  ],
+  "longTermOpportunities": [
+    {
+      "instrument": "nume clar",
+      "category": "ETF Indici / Obligațiuni / Dividende / REIT",
+      "allocationPct": număr,
+      "suggestedMonthly": număr,
+      "expectedReturnRange": "ex: 7% - 9% mediu istoric*",
+      "horizon": "ex: 10+ ani",
+      "riskLevel": "Mediu / Mediu-ridicat",
+      "whyItFits": "explicație clară",
+      "firstStep": "primul pas concret"
+    }
+  ],
+  "beyondTradingIdeas": [
+    {
+      "title": "titlu acțiune non-trading",
+      "impact": "impact estimat",
+      "detail": "explicație practică în 1-2 propoziții"
+    }
+  ],
+  "riskWarnings": ["avertisment specific bazat pe cifre"],
+  "monthlyExecutionChecklist": [
+    { "phase": "Săptămâna 1", "action": "pași clari și măsurabili" }
+  ]
+}`;
+    const raw = await callGemini(apiKey, [{ role: 'user', parts: [{ text: prompt }] }], true);
+    const parsed = parseJsonResponse(raw);
+    return {
+      executiveSummary: String(parsed.executiveSummary || ''),
+      readinessScore: Math.max(0, Math.min(100, Number(parsed.readinessScore) || health.readinessScore || 50)),
+      recommendedMonthlyInvestment: Math.max(0, Number(parsed.recommendedMonthlyInvestment) || allocation?.monthlyTotal || 0),
+      splitShortLong: parsed.splitShortLong || { shortPct: allocation?.shortPct || 40, longPct: allocation?.longPct || 60, rationale: '' },
+      shortTermOpportunities: Array.isArray(parsed.shortTermOpportunities) ? parsed.shortTermOpportunities : [],
+      longTermOpportunities: Array.isArray(parsed.longTermOpportunities) ? parsed.longTermOpportunities : [],
+      beyondTradingIdeas: Array.isArray(parsed.beyondTradingIdeas) ? parsed.beyondTradingIdeas : [],
+      riskWarnings: Array.isArray(parsed.riskWarnings) ? parsed.riskWarnings : [],
+      monthlyExecutionChecklist: Array.isArray(parsed.monthlyExecutionChecklist) ? parsed.monthlyExecutionChecklist : [],
+      generatedAt: Date.now(),
+    };
+  }
+
+  async function askInvestmentAdvisor(apiKey, question, history, health, profile, allocation, currency) {
+    requireKey(apiKey);
+    const context = buildInvestmentContext(health, profile, allocation, currency, '');
+    const contents = [
+      { role: 'user', parts: [{ text: context }] },
+      { role: 'model', parts: [{ text: 'Am analizat situația ta financiară, fondul de urgență și profilul de risc. Îți pot răspunde clar cu opțiuni diversificate pe termen scurt, lung și non-trading (în scop educațional).' }] },
+      ...history.slice(-8).map((m) => ({
+        role: m.isUser ? 'user' : 'model',
+        parts: [{ text: m.text }],
+      })),
+      { role: 'user', parts: [{ text: question }] },
+    ];
+    return callGemini(apiKey, contents, false);
+  }
+
   return {
     analyze,
     ask,
@@ -263,5 +374,7 @@ ${sample}`;
     categorizeBatch,
     looksLikeTransactionMessage,
     buildSmartPrompts,
+    generateInvestmentPlan,
+    askInvestmentAdvisor,
   };
 })();

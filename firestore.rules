@@ -148,6 +148,25 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidInvestmentProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.riskProfile in ['CONSERVATIVE', 'BALANCED', 'GROWTH', 'AGGRESSIVE'] &&
+        data.horizon in ['SHORT', 'MEDIUM', 'LONG'] &&
+        data.goalType in ['EMERGENCY', 'HOUSE', 'INCOME', 'RETIREMENT', 'GROWTH'] &&
+        isValidNumber(data.monthlyContribution, 0, 10000000) &&
+        (!('useAutoContribution' in data) || data.useAutoContribution is bool) &&
+        isValidNumber(data.initialCapital, 0, 100000000) &&
+        data.emergencyMonthsTarget is int && data.emergencyMonthsTarget >= 1 && data.emergencyMonthsTarget <= 24 &&
+        isValidNumber(data.currentEmergencyFund, 0, 100000000) &&
+        isValidNumber(data.annualInflationPct, 0, 30) &&
+        data.includeShortTerm is bool &&
+        (!('projectionYears' in data) || (data.projectionYears is int && data.projectionYears >= 1 && data.projectionYears <= 40)) &&
+        (!('completedStepsCsv' in data) || (data.completedStepsCsv is string && data.completedStepsCsv.size() <= 500)) &&
+        (!('customObjective' in data) || (data.customObjective is string && data.customObjective.size() <= 300)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/transactions/{syncId} {
       allow list: if isOwner(userId);
       allow get: if isOwner(userId) && isValidId(syncId);
@@ -238,7 +257,7 @@ service cloud.firestore {
 
     match /users/{userId}/settings/{docId} {
       allow list: if isOwner(userId);
-      allow get: if isOwner(userId) && docId in ['preferences', 'profile', 'aiConfig'];
+      allow get: if isOwner(userId) && docId in ['preferences', 'profile', 'aiConfig', 'investmentProfile'];
       allow create: if isOwner(userId) && (
         (docId == 'preferences' &&
           incoming().keys().hasAll(['userId', 'monthlyBudget', 'currency', 'themeMode', 'accentPalette', 'heroCardStyle', 'liquidGlassEnabled', 'glassIntensity', 'createdAt', 'updatedAt']) &&
@@ -251,7 +270,11 @@ service cloud.firestore {
         (docId == 'aiConfig' &&
           incoming().keys().hasAll(['userId', 'apiKey', 'createdAt', 'updatedAt']) &&
           incoming().keys().hasOnly(['userId', 'apiKey', 'createdAt', 'updatedAt']) &&
-          isValidAiConfig(incoming(), userId))
+          isValidAiConfig(incoming(), userId)) ||
+        (docId == 'investmentProfile' &&
+          incoming().keys().hasAll(['userId', 'riskProfile', 'horizon', 'goalType', 'monthlyContribution', 'initialCapital', 'emergencyMonthsTarget', 'currentEmergencyFund', 'annualInflationPct', 'includeShortTerm', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'riskProfile', 'horizon', 'goalType', 'monthlyContribution', 'useAutoContribution', 'initialCapital', 'emergencyMonthsTarget', 'currentEmergencyFund', 'annualInflationPct', 'includeShortTerm', 'projectionYears', 'completedStepsCsv', 'customObjective', 'createdAt', 'updatedAt']) &&
+          isValidInvestmentProfile(incoming(), userId))
       );
       allow update: if isOwner(userId) &&
         incoming().userId == existing().userId &&
@@ -264,9 +287,12 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
         (docId == 'aiConfig' &&
           isValidAiConfig(incoming(), userId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['apiKey', 'updatedAt']))
+          incoming().diff(existing()).affectedKeys().hasOnly(['apiKey', 'updatedAt'])) ||
+        (docId == 'investmentProfile' &&
+          isValidInvestmentProfile(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['riskProfile', 'horizon', 'goalType', 'monthlyContribution', 'useAutoContribution', 'initialCapital', 'emergencyMonthsTarget', 'currentEmergencyFund', 'annualInflationPct', 'includeShortTerm', 'projectionYears', 'completedStepsCsv', 'customObjective', 'updatedAt']))
       );
-      allow delete: if isOwner(userId) && docId in ['preferences', 'profile', 'aiConfig'];
+      allow delete: if isOwner(userId) && docId in ['preferences', 'profile', 'aiConfig', 'investmentProfile'];
     }
   }
 }

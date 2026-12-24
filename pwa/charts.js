@@ -106,5 +106,86 @@ window.SmartCharts = (() => {
       </div>`;
   }
 
-  return { donut, cashflowBars, savingsSparkBars, healthGauge };
+  function projectionLines(points, activeYearIdx = null) {
+    if (!points || points.length < 2) return '';
+    const w = 320;
+    const h = 186;
+    const padL = 8;
+    const padR = 8;
+    const padT = 16;
+    const padB = 26;
+    const innerW = w - padL - padR;
+    const innerH = h - padT - padB;
+    const maxVal = Math.max(100, ...points.map((p) => Math.max(p.dynamic, p.moderate, p.contributed)));
+    const lastIdx = points.length - 1;
+    const sel = activeYearIdx !== null && activeYearIdx >= 0 && activeYearIdx <= lastIdx ? activeYearIdx : lastIdx;
+
+    const xOf = (idx) => padL + (idx / lastIdx) * innerW;
+    const yOf = (val) => padT + innerH - (Math.max(0, val) / maxVal) * innerH;
+    const pathOf = (key) => points.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p[key]).toFixed(1)}`).join(' ');
+
+    const modArea = `${pathOf('moderate')} L${xOf(lastIdx).toFixed(1)},${(padT + innerH).toFixed(1)} L${padL},${(padT + innerH).toFixed(1)} Z`;
+
+    const selX = xOf(sel);
+    const selPt = points[sel];
+
+    const gridLines = [0.25, 0.5, 0.75, 1].map((f) => {
+      const y = (padT + innerH * (1 - f)).toFixed(1);
+      return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="rgba(128,140,134,0.16)" stroke-dasharray="3 4" stroke-width="1" />`;
+    }).join('');
+
+    const hitStep = lastIdx <= 10 ? 1 : lastIdx <= 20 ? 2 : 5;
+    const ticks = points
+      .filter((p, i) => i === 0 || i === lastIdx || i % hitStep === 0 || i === sel)
+      .map((p) => `<text x="${xOf(p.year).toFixed(1)}" y="${h - 6}" text-anchor="${p.year === 0 ? 'start' : p.year === lastIdx ? 'end' : 'middle'}" font-size="10" fill="${p.year === sel ? 'var(--primary)' : 'var(--text-muted)'}" font-weight="${p.year === sel ? '700' : '500'}">${p.year === 0 ? 'Azi' : `${p.year}a`}</text>`)
+      .join('');
+
+    const tapCols = points.map((p, idx) => {
+      const colW = innerW / points.length;
+      const cx = Math.max(padL, xOf(idx) - colW / 2);
+      return `<rect data-proj-year="${idx}" x="${cx.toFixed(1)}" y="${padT}" width="${Math.max(colW, 12).toFixed(1)}" height="${innerH + 22}" fill="transparent" style="cursor:pointer;" />`;
+    }).join('');
+
+    return `
+      <div class="proj-chart-wrap">
+        <svg viewBox="0 0 ${w} ${h}" width="100%" style="display:block;overflow:visible;">
+          <defs>
+            <linearGradient id="projModGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="var(--primary)" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          <path d="${modArea}" fill="url(#projModGrad)" />
+          <path d="${pathOf('contributed')}" fill="none" stroke="rgba(147,163,156,0.65)" stroke-width="1.8" stroke-dasharray="4 4" />
+          <path d="${pathOf('prudent')}" fill="none" stroke="#3B95BD" stroke-width="1.8" stroke-linecap="round" />
+          <path d="${pathOf('dynamic')}" fill="none" stroke="var(--gold)" stroke-width="1.8" stroke-dasharray="2 3" stroke-linecap="round" />
+          <path d="${pathOf('moderate')}" fill="none" stroke="var(--primary)" stroke-width="2.8" stroke-linecap="round" />
+          <line x1="${selX.toFixed(1)}" y1="${padT}" x2="${selX.toFixed(1)}" y2="${padT + innerH}" stroke="var(--primary)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.7" />
+          <circle cx="${selX.toFixed(1)}" cy="${yOf(selPt.dynamic).toFixed(1)}" r="3.5" fill="var(--gold)" />
+          <circle cx="${selX.toFixed(1)}" cy="${yOf(selPt.moderate).toFixed(1)}" r="5" fill="var(--primary)" stroke="#090D0C" stroke-width="1.6" />
+          <circle cx="${selX.toFixed(1)}" cy="${yOf(selPt.contributed).toFixed(1)}" r="3.2" fill="#93A39C" />
+          ${ticks}
+          ${tapCols}
+        </svg>
+        <div class="proj-legend">
+          <span><i style="background:var(--primary);"></i>Moderat</span>
+          <span><i style="background:var(--gold);"></i>Dinamic</span>
+          <span><i style="background:#3B95BD;"></i>Prudent</span>
+          <span><i style="background:#93A39C;"></i>Contribuit</span>
+        </div>
+      </div>`;
+  }
+
+  function allocationBar(items) {
+    if (!items || !items.length) return '';
+    const total = Math.max(1, items.reduce((s, it) => s + Math.max(0, Number(it.globalPct) || 0), 0));
+    const segs = items
+      .filter((it) => (Number(it.globalPct) || 0) > 0)
+      .map((it) => `<span class="alloc-stack-seg" style="width:${((it.globalPct / total) * 100).toFixed(2)}%;background:${it.color};" title="${esc(it.name)}: ${it.globalPct}%"></span>`)
+      .join('');
+    return `<div class="alloc-stack-bar">${segs}</div>`;
+  }
+
+  return { donut, cashflowBars, savingsSparkBars, healthGauge, projectionLines, allocationBar };
 })();

@@ -217,6 +217,39 @@ test("Recurring rules, savings goals, category budgets, and preferences enforce 
     })
   );
   await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/settings/investmentProfile`).set({
+      userId: ALICE_UID,
+      riskProfile: "BALANCED",
+      horizon: "LONG",
+      goalType: "GROWTH",
+      monthlyContribution: 1200,
+      useAutoContribution: true,
+      initialCapital: 5000,
+      emergencyMonthsTarget: 6,
+      currentEmergencyFund: 8000,
+      annualInflationPct: 5.5,
+      includeShortTerm: true,
+      projectionYears: 15,
+      completedStepsCsv: "step-emergency,step-dca",
+      customObjective: "Vreau venit pasiv si avans apartament",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/settings/investmentProfile`).update({
+      riskProfile: "GROWTH",
+      monthlyContribution: 1500,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/settings/investmentProfile`).update({
+      riskProfile: "CRYPTO_YOLO",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
     aliceDb.doc(`users/${ALICE_UID}/monthlyGoals/2026-12`).set({
       userId: ALICE_UID,
       monthKey: "2026-12",
@@ -261,5 +294,6 @@ test("Recurring rules, savings goals, category budgets, and preferences enforce 
   await assertFails(bobDb.doc(`users/${ALICE_UID}/settings/preferences`).get());
   await assertFails(bobDb.doc(`users/${ALICE_UID}/settings/profile`).get());
   await assertFails(bobDb.doc(`users/${ALICE_UID}/settings/aiConfig`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/settings/investmentProfile`).get());
   await assertFails(bobDb.doc(`users/${ALICE_UID}/monthlyGoals/2026-12`).get());
 });

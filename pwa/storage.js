@@ -24,6 +24,22 @@ window.SmartStorage = (() => {
     voucherMonthlyTarget: 0,
   };
 
+  const DEFAULT_INVESTMENT_PROFILE = {
+    riskProfile: 'BALANCED',
+    horizon: 'LONG',
+    goalType: 'GROWTH',
+    monthlyContribution: 0,
+    useAutoContribution: true,
+    initialCapital: 0,
+    emergencyMonthsTarget: 6,
+    currentEmergencyFund: 0,
+    annualInflationPct: 4.5,
+    includeShortTerm: true,
+    projectionYears: 15,
+    completedStepsCsv: '',
+    customObjective: '',
+  };
+
   let fb = null;
   let currentUser = null;
   let onChangeCb = null;
@@ -39,6 +55,7 @@ window.SmartStorage = (() => {
     allSavingsGoals: [],
     monthlyAiGoals: {},
     prefs: { ...DEFAULT_PREFS },
+    investmentProfile: { ...DEFAULT_INVESTMENT_PROFILE },
     profile: null,
     geminiKey: '',
     remoteTxIds: new Set(),
@@ -135,6 +152,7 @@ window.SmartStorage = (() => {
     cache.allSavingsGoals = [];
     cache.monthlyAiGoals = {};
     cache.prefs = { ...DEFAULT_PREFS };
+    cache.investmentProfile = { ...DEFAULT_INVESTMENT_PROFILE };
     cache.profile = null;
     cache.geminiKey = '';
     cache.remoteTxIds.clear();
@@ -245,6 +263,28 @@ window.SmartStorage = (() => {
       voucherDefaultDays: Math.round(clampNum(p.voucherDefaultDays, 1, 31, 21)),
       voucherLoadDay: Math.round(clampNum(p.voucherLoadDay, 1, 31, 10)),
       voucherMonthlyTarget: clampNum(p.voucherMonthlyTarget, 0, 1000000, 0),
+    };
+  }
+
+  function normalizeInvestmentProfile(raw = {}) {
+    const p = { ...DEFAULT_INVESTMENT_PROFILE, ...raw };
+    const risk = String(p.riskProfile || 'BALANCED').toUpperCase();
+    const horizon = String(p.horizon || 'LONG').toUpperCase();
+    const goal = String(p.goalType || 'GROWTH').toUpperCase();
+    return {
+      riskProfile: ['CONSERVATIVE', 'BALANCED', 'GROWTH', 'AGGRESSIVE'].includes(risk) ? risk : 'BALANCED',
+      horizon: ['SHORT', 'MEDIUM', 'LONG'].includes(horizon) ? horizon : 'LONG',
+      goalType: ['EMERGENCY', 'HOUSE', 'INCOME', 'RETIREMENT', 'GROWTH'].includes(goal) ? goal : 'GROWTH',
+      monthlyContribution: clampNum(p.monthlyContribution, 0, 10000000, 0),
+      useAutoContribution: p.useAutoContribution !== false,
+      initialCapital: clampNum(p.initialCapital, 0, 100000000, 0),
+      emergencyMonthsTarget: Math.round(clampNum(p.emergencyMonthsTarget, 1, 24, 6)),
+      currentEmergencyFund: clampNum(p.currentEmergencyFund, 0, 100000000, 0),
+      annualInflationPct: Number(clampNum(p.annualInflationPct, 0, 30, 4.5).toFixed(1)),
+      includeShortTerm: p.includeShortTerm !== false,
+      projectionYears: Math.round(clampNum(p.projectionYears, 1, 40, 15)),
+      completedStepsCsv: String(p.completedStepsCsv || '').slice(0, 500),
+      customObjective: String(p.customObjective || '').trim().slice(0, 300),
     };
   }
 
@@ -530,6 +570,30 @@ window.SmartStorage = (() => {
     });
   }
 
+  async function writeInvestmentProfileDoc(uid, profile) {
+    if (!fb || !uid) return;
+    const norm = normalizeInvestmentProfile(profile);
+    const ref = fb.doc(fb.db, 'users', uid, 'settings', 'investmentProfile');
+    const fields = {
+      ...norm,
+      updatedAt: fb.serverTimestamp(),
+    };
+    if (cache.remoteSettingIds.has('investmentProfile')) {
+      try {
+        await fb.updateDoc(ref, fields);
+        return;
+      } catch (e) {
+        if (e?.code !== 'not-found') throw e;
+      }
+    }
+    cache.remoteSettingIds.add('investmentProfile');
+    await fb.setDoc(ref, {
+      ...fields,
+      userId: uid,
+      createdAt: fb.serverTimestamp(),
+    });
+  }
+
   function attachListeners(user) {
     detachListeners();
     const uid = user.uid;
@@ -636,6 +700,8 @@ window.SmartStorage = (() => {
         } else if (d.id === 'aiConfig') {
           foundAi = true;
           cache.geminiKey = String(data.apiKey || '');
+        } else if (d.id === 'investmentProfile') {
+          cache.investmentProfile = normalizeInvestmentProfile(data);
         }
       });
       cache.remoteSettingIds = ids;
@@ -1072,6 +1138,14 @@ window.SmartStorage = (() => {
     }
   }
 
+  function saveInvestmentProfile(profile) {
+    cache.investmentProfile = normalizeInvestmentProfile(profile);
+    if (currentUser?.uid) {
+      trackWrite(writeInvestmentProfileDoc(currentUser.uid, cache.investmentProfile)).catch((e) => console.warn('Save investmentProfile:', e));
+    }
+    notify('data', { collection: 'investmentProfile' });
+  }
+
   async function clearAllData() {
     const uid = currentUser?.uid;
     cache.transactions = [];
@@ -1131,6 +1205,8 @@ window.SmartStorage = (() => {
     saveBudgets,
     getPreferences: () => ({ ...cache.prefs }),
     savePreferences,
+    getInvestmentProfile: () => ({ ...cache.investmentProfile }),
+    saveInvestmentProfile,
     getProfile: () => (cache.profile ? { ...cache.profile } : null),
     getGeminiKey: () => cache.geminiKey || '',
     saveGeminiKey,
@@ -1159,6 +1235,7 @@ window.SmartStorage = (() => {
         recurringRules: [...cache.recurringRules],
         savingsGoals: [...cache.savingsGoals],
         monthlyAiGoals: { ...cache.monthlyAiGoals },
+        investmentProfile: { ...cache.investmentProfile },
         preferences: {
           ...prefs,
           themeMode: String(prefs.themeMode || 'dark').toUpperCase(),
@@ -1226,6 +1303,10 @@ window.SmartStorage = (() => {
           if (/^\d{4}-\d{2}$/.test(k) && text) mergedMonthlyGoals[k] = text;
         });
         saveMonthlyAiGoals(mergedMonthlyGoals);
+      }
+
+      if (data.investmentProfile && typeof data.investmentProfile === 'object') {
+        saveInvestmentProfile(data.investmentProfile);
       }
 
       if (data.preferences && typeof data.preferences === 'object') {
